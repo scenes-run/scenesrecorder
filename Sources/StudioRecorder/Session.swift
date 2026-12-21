@@ -27,6 +27,9 @@ final class Session {
     private(set) var index: Int
     private(set) var phase: Phase = .ready
     private(set) var error: String?
+    /// Why the recorded area does not show the source window now.
+    private(set) var sourceProblem: String?
+    private var watchTask: Task<Void, Never>?
 
     private let engine = CaptureEngine()
     private let store: TakeStore
@@ -94,6 +97,19 @@ final class Session {
 
     func prepare() async throws {
         try await engine.prepare(source: source)
+        watchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.checkSource()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Look again at the source window: a take records its area on screen.
+    private func checkSource() {
+        let problem = source.window.flatMap(WindowSizer.problem(with:))
+        if problem == nil, let old = sourceProblem, error == old { error = nil }
+        sourceProblem = problem
     }
 
     /// Record another window or display, or apply a new video height.
@@ -121,6 +137,7 @@ final class Session {
 
     /// End the session. A take that runs is kept, never dropped.
     func end() async {
+        watchTask?.cancel()
         ending = true
         closeTask?.cancel()
         await operation?.value
@@ -229,6 +246,16 @@ final class Session {
             return
         }
         error = nil
+        if let window = source.window {
+            WindowSizer.raise(window)
+            try? await Task.sleep(for: .milliseconds(250))
+            sourceProblem = WindowSizer.problem(with: window)
+            if let problem = sourceProblem {
+                phase = .ready
+                error = problem
+                return
+            }
+        }
         let number = store.nextTakeNumber(project: project.id, line: line.code)
         let stamp = Session.stampFormatter.string(from: Date())
         let fileName = "\(project.slug)/\(line.code)-t\(String(format: "%02d", number))-\(stamp).mp4"
@@ -240,7 +267,6 @@ final class Session {
         store.add(take, recipe: recipe(for: line, take: take, durationS: 0))
         self.take = take
         do {
-            WindowSizer.raise(source.window)
             try await engine.reframe(source: source)
             try await engine.startTake(to: url)
             let since = Date()
@@ -362,6 +388,13 @@ final class Session {
                     "height": Int(engine.outputSize.height),
                     "fps": Settings.frameRate,
                     "codec": Settings.codec.rawValue,
+                    "area": engine.region.map { region -> [String: Any] in
+                        var area: [String: Any] = ["display": Int(region.displayID)]
+                        if let rect = region.rect {
+                            area["rect"] = [rect.minX, rect.minY, rect.width, rect.height]
+                        }
+                        return area
+                    } ?? NSNull(),
                 ],
             ] as [String: Any],
         ]

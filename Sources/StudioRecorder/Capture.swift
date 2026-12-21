@@ -188,7 +188,7 @@ final class CaptureEngine: NSObject {
     private var startWaiter: CheckedContinuation<Void, Error>?
     private var finishWaiter: CheckedContinuation<Void, Error>?
     private var stopping: Task<Void, Error>?
-    private var region: CaptureRegion?
+    private(set) var region: CaptureRegion?
     private let delegateProxy = DelegateProxy()
     private(set) var outputSize: CGSize = .zero
     /// The stream stopped by itself, for example when the window closed.

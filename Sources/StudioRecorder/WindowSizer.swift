@@ -57,6 +57,41 @@ enum WindowSizer {
         return CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
     }
 
+    /// Why the area of window ID does not show that window, or nil when it
+    /// does. A take records the area, so it would record what is there.
+    static func problem(with window: SCWindow) -> String? {
+        let id = window.windowID
+        let name = window.title.flatMap { $0.isEmpty ? nil : $0 } ?? "The window"
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+              info[kCGWindowIsOnscreen as String] as? Bool == true,
+              let frame = bounds(of: info)
+        else { return "\(name) is not on screen." }
+        let pid = info[kCGWindowOwnerPID as String] as? pid_t
+        let own = ProcessInfo.processInfo.processIdentifier
+        let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements], id)
+            as? [[String: Any]] ?? []
+        for other in above {
+            guard other[kCGWindowLayer as String] as? Int == 0,
+                  let owner = other[kCGWindowOwnerPID as String] as? pid_t, owner != own,
+                  (other[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  let rect = bounds(of: other)
+            else { continue }
+            let title = other[kCGWindowName as String] as? String ?? ""
+            // Pop-ups of the recorded app have no title; its other windows do.
+            guard owner != pid || !title.isEmpty else { continue }
+            if rect.intersection(frame).area > frame.area * 0.02 {
+                let app = other[kCGWindowOwnerName as String] as? String ?? "Another window"
+                return "\(owner == pid && !title.isEmpty ? title : app) covers \(name)."
+            }
+        }
+        return nil
+    }
+
+    private static func bounds(of info: [String: Any]) -> CGRect? {
+        guard let bounds = info[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
+        return CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
+    }
+
     /// Bring WINDOW to the front: other windows on its area would be recorded.
     static func raise(_ window: SCWindow?) {
         guard let window, let pid = window.owningApplication?.processID else { return }

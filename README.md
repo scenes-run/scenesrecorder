@@ -62,8 +62,8 @@ For a window, a take records the area of the window on its display, with
 the system audio of all apps except this one. So the take also shows the
 menus and pop-ups of the recorded app. The recorder brings the window to the
 front at the start of the session and of each take, and follows a new
-window position or size before each take. Another window over that area is
-in the take.
+window position or size before each take. When the window is hidden, or
+another window covers it, a red line tells it, and a take does not start.
 
 ### Takes and uploads
 

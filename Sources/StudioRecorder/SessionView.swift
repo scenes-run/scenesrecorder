@@ -128,6 +128,9 @@ private struct SourceButton: View {
             .padding(.horizontal, 6)
             .frame(height: 24)
             .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Theme.raisedHover : Theme.raised))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(session.sourceProblem == nil ? .clear : Theme.record, lineWidth: 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -233,6 +236,15 @@ private struct CurrentLine: View {
         TimelineView(.animation(paused: session.takeStart == nil)) { context in
             let elapsed = session.takeStart.map { context.date.timeIntervalSince($0) }
             VStack(alignment: .leading, spacing: 12) {
+                if let problem = session.sourceProblem {
+                    Label(problem, systemImage: "eye.slash.fill")
+                        .font(.system(size: 12.5 * scale, weight: .semibold))
+                        .foregroundStyle(Theme.stage)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.record))
+                }
                 let state = session.state(of: line)
                 if line.chapter != nil || state.isCovered {
                     HStack(spacing: 8) {
@@ -267,7 +279,7 @@ private struct CurrentLine: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ReadingText(line: line, elapsed: elapsed, scale: elapsed == nil ? scale : scale * 1.08)
-                if let error = session.error {
+                if let error = session.error, error != session.sourceProblem {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .stageText(11.5, color: Theme.record)
                         .fixedSize(horizontal: false, vertical: true)
