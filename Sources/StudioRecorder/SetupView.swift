@@ -182,7 +182,7 @@ private struct ScriptField: View {
             let total = lines.reduce(0) { $0 + $1.plannedS }
             let voiced = lines.filter(\.timedByVoice).count
             let open = zip(lines, model.lineStates).filter { line, base in
-                !model.store.state(of: line, project: model.projectID ?? "", base: base).isCovered
+                !model.store.state(of: line, project: model.projectID ?? "", base: base, readAt: model.bundle.value?.readAt).isCovered
             }.count
             HStack(spacing: 10) {
                 Label("\(lines.count)", systemImage: "list.bullet")

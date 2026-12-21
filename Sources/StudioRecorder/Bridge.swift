@@ -160,6 +160,8 @@ struct ProjectBundle: Sendable {
     let scripts: [StudioScript]
     let clips: [VoiceClip]
     let shots: [ShotInfo]
+    /// When the shots were read: Studio knows each take uploaded before.
+    let readAt: Date
     let webURL: URL?
 }
 
@@ -170,6 +172,7 @@ extension Bridge {
     }
 
     func project(_ id: String) async throws -> ProjectBundle {
+        let readAt = Date()
         let answer = try await run(["project", "--project", id])
         guard let project = (answer["project"] as? [String: Any]).flatMap(StudioProject.init(json:)) else {
             throw BridgeError(message: "Studio sent no project.", status: nil, retryable: true)
@@ -186,7 +189,7 @@ extension Bridge {
         let shotData = try JSONSerialization.data(withJSONObject: answer["shots"] ?? [])
         let shots = (try? JSONDecoder().decode([ShotInfo].self, from: shotData)) ?? []
         let web = (answer["web_url"] as? String).flatMap(URL.init(string:))
-        return ProjectBundle(project: project, scripts: scripts, clips: clips, shots: shots, webURL: web)
+        return ProjectBundle(project: project, scripts: scripts, clips: clips, shots: shots, readAt: readAt, webURL: web)
     }
 
 }

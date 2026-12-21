@@ -39,6 +39,7 @@ final class Session {
 
     /// The state of each line from the shots of Studio when the session started.
     private var shotStates: [LineState]
+    private var shotsReadAt: Date?
     var skipCovered = Settings.skipCovered {
         didSet {
             Settings.skipCovered = skipCovered
@@ -50,13 +51,14 @@ final class Session {
 
     init(
         project: StudioProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
-        shotStates: [LineState], source: CaptureSource, store: TakeStore
+        shotStates: [LineState], shotsReadAt: Date?, source: CaptureSource, store: TakeStore
     ) {
         self.project = project
         self.scriptID = scriptID
         self.scriptTitle = scriptTitle
         self.lines = lines
         self.shotStates = shotStates
+        self.shotsReadAt = shotsReadAt
         self.source = source
         self.store = store
         let stored = min(max(scriptID.map(Settings.line(for:)) ?? 0, 0), max(lines.count - 1, 0))
@@ -128,16 +130,17 @@ final class Session {
 
     // MARK: Line states
 
-    func update(shotStates: [LineState]) {
+    func update(shotStates: [LineState], readAt: Date?) {
         guard shotStates.count == lines.count else { return }
         self.shotStates = shotStates
+        shotsReadAt = readAt
     }
 
     /// Approved or in review in Studio, or with a take of this Mac that is
     /// on its way to Studio.
     func state(of line: LinePlan) -> LineState {
         let base = shotStates.indices.contains(line.index) ? shotStates[line.index] : .open
-        return store.state(of: line, project: project.id, base: base)
+        return store.state(of: line, project: project.id, base: base, readAt: shotsReadAt)
     }
 
     /// The first line from START on that still needs a take.

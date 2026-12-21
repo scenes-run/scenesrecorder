@@ -121,3 +121,21 @@ private func isWholeID(_ range: Range<String.Index>, in text: String) -> Bool {
     }
     return true
 }
+
+extension LineState {
+    /// The state of a line from BASE, the Studio shots read at READAT, and
+    /// TAKES, the takes of this Mac for the line. A take on its way to Studio,
+    /// or uploaded after that read, puts the line in review. Studio decides
+    /// for every take it held at READAT: a rejected take opens the line again.
+    public func merged(with takes: [Take], code: String, readAt: Date?) -> LineState {
+        if case .approved = self { return self }
+        let waiting = takes.contains { take in
+            switch take.status {
+            case .pending, .uploading, .failed: true
+            case .uploaded: readAt.map { (take.uploadedAt ?? .distantFuture) > $0 } ?? true
+            case .recording, .refused, .discarded: false
+            }
+        }
+        return waiting ? .inReview(shot: code) : self
+    }
+}

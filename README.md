@@ -47,8 +47,9 @@ and when.
 A line is **Approved** or **In review** when a shot with an approved or
 in-review take names its line ID in its code, beat label, or title (also a
 range such as `B2-L1–B2-L4`). For example, `S01` with the beat label
-`B1-L1 + B1-L2` covers two lines. A take of this Mac on its way to Studio
-also puts its line in review. The strip shows these lines in green and amber,
+`B1-L1 + B1-L2` covers two lines. A take of this Mac on its way to Studio,
+or uploaded after the last read of the shots, also puts its line in review.
+For the other takes, Studio decides: a rejected take opens its line again. The strip shows these lines in green and amber,
 and the line shows a badge. By default, the recorder skips them when it moves
 to the next line; **Skip Approved and In Review** in the `…` menu turns this
 off. The arrows and the strip still open any line. The recorder reads the

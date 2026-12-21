@@ -103,7 +103,7 @@ final class AppModel {
             guard projectID == id else { return }
             bundle = .loaded(loaded)
             if let session, session.project.id == id {
-                session.update(shotStates: lineStates(for: session.lines))
+                session.update(shotStates: lineStates(for: session.lines), readAt: loaded.readAt)
             }
         } catch {
             syncError = error.localizedDescription
@@ -246,7 +246,7 @@ final class AppModel {
         let title = localScript?.name ?? script?.label ?? "Script"
         let session = Session(
             project: project, scriptID: localScript == nil ? scriptID : nil, scriptTitle: title,
-            lines: lines, shotStates: lineStates, source: source, store: store)
+            lines: lines, shotStates: lineStates, shotsReadAt: bundle.value?.readAt, source: source, store: store)
         do {
             try await session.prepare()
             self.session = session

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import StudioRecorderCore
 
@@ -38,5 +39,20 @@ private func shot(_ code: String, beat: String = "", title: String = "", _ takes
         ])
         #expect(states[2] == .approved(shot: "S09"))
         #expect(states[4] == .open)
+    }
+
+    @Test func studioDecidesForTheTakesItHeld() {
+        let read = Date(timeIntervalSince1970: 1000)
+        var take = Take(projectID: "p", projectSlug: "p", scriptRevisionID: nil, line: plan[4], takeNumber: 1, fileName: "f.mp4")
+        take.status = .uploaded
+        take.uploadedAt = read.addingTimeInterval(-60)
+        // Rejected in Studio after the upload: open again.
+        #expect(LineState.open.merged(with: [take], code: "B2-L1", readAt: read) == .open)
+        // Uploaded after the last read: in review until the next one.
+        take.uploadedAt = read.addingTimeInterval(60)
+        #expect(LineState.open.merged(with: [take], code: "B2-L1", readAt: read) == .inReview(shot: "B2-L1"))
+        take.status = .pending
+        #expect(LineState.open.merged(with: [take], code: "B2-L1", readAt: read) == .inReview(shot: "B2-L1"))
+        #expect(LineState.approved(shot: "S1").merged(with: [take], code: "B2-L1", readAt: read) == .approved(shot: "S1"))
     }
 }
