@@ -127,6 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 final class RecorderPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    /// A panel closes on Esc by default; here Esc belongs to the views.
+    override func cancelOperation(_: Any?) {}
 }
 
 struct RootView: View {

@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import StudioRecorderCore
 import SwiftUI
 
@@ -30,7 +31,7 @@ struct SessionView: View {
                 ActionBar(session: session)
             }
         }
-        .background(SessionKeys(session: session, scale: $scale))
+        .background(SessionKeys(model: model, session: session, scale: $scale))
     }
 }
 
@@ -48,9 +49,11 @@ private struct SessionBar: View {
                 Text(session.project.title).stageText(10, color: Theme.faint).lineLimit(1)
             }
             Spacer(minLength: 4)
+            SourceButton(model: model, session: session)
             TakesButton(model: model)
             Menu {
-                Button("End Session") { Task { await model.endSession() } }
+                Button("Back to Setup") { Task { await model.endSession() } }
+                    .keyboardShortcut(.escape, modifiers: [])
                     .disabled(session.isBusy)
                 Button("Restart Script") { session.restart() }
                     .disabled(session.isBusy)
@@ -100,6 +103,54 @@ private struct StatusPill: View {
             .padding(.horizontal, 8)
             .frame(height: 22)
             .background(Capsule().fill(session.takeStart == nil ? Theme.raised : Theme.record.opacity(0.14)))
+        }
+    }
+}
+
+/// The recorded window and its size; opens the frame and the source list.
+private struct SourceButton: View {
+    @Bindable var model: AppModel
+    let session: Session
+    @State private var open = false
+    @State private var hover = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 5) {
+                SourceIcon(source: session.source).scaleEffect(0.8).frame(width: 15, height: 15)
+                if let size = model.sourceFrame?.size {
+                    Text(verbatim: "\(Int(size.width))×\(Int(size.height))")
+                        .font(Theme.rounded(10.5, weight: .medium))
+                        .foregroundStyle(hover ? Theme.text : Theme.muted)
+                }
+            }
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Theme.raisedHover : Theme.raised))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(session.source.subtitle.isEmpty ? session.source.title : "\(session.source.title) · \(session.source.subtitle)")
+        .disabled(session.isBusy)
+        .onHover { hover = $0 }
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 0) {
+                FrameField(model: model)
+                    .padding(14)
+                    .onChange(of: model.videoHeight) { session.changeSource(session.source) }
+                Rectangle().fill(Theme.line).frame(height: 1)
+                SourcePicker(model: model, current: session.source) { source in
+                    model.choose(source)
+                    session.changeSource(source)
+                    open = false
+                }
+            }
+            .frame(width: 520)
+            .background(Theme.stage)
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            model.trackSourceFrame()
         }
     }
 }
@@ -546,38 +597,53 @@ private struct DoneView: View {
 
 // MARK: - Keys of the window
 
-/// Keys while the recorder window has focus: the shortcuts of the Studio
-/// prompter, the arrows to move between lines, `+` and `-` for the text.
+/// Keys while the recorder window is the key window: `Space` and `Return` do
+/// the main shortcut, `Esc` drops the running take or goes back to setup,
+/// the arrows move between lines, `+` and `-` change the text size. A local
+/// monitor sees them without a focused view.
 private struct SessionKeys: View {
+    let model: AppModel
     let session: Session
     @Binding var scale: Double
+    @State private var monitor: Any?
 
     var body: some View {
         Color.clear
-            .focusable()
-            .focusEffectDisabled()
-            .onKeyPress(keys: [.space, .return], phases: .down) { _ in
-                session.next()
-                return .handled
+            .onAppear {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    handle(event) ? nil : event
+                }
             }
-            .onKeyPress(keys: [.escape], phases: .down) { _ in
-                guard session.takeStart != nil else { return .ignored }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+            }
+    }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard event.window is RecorderPanel,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        else { return false }
+        switch Int(event.keyCode) {
+        case kVK_Space, kVK_Return:
+            if !event.isARepeat { session.next() }
+        case kVK_Escape:
+            guard !event.isARepeat else { return true }
+            if session.takeStart != nil {
                 session.redo()
-                return .handled
+            } else if !session.isBusy {
+                Task { await model.endSession() }
             }
-            .onKeyPress(keys: [.rightArrow, .downArrow]) { _ in
-                session.move(to: session.index + 1)
-                return .handled
-            }
-            .onKeyPress(keys: [.leftArrow, .upArrow]) { _ in
-                session.move(to: session.index - 1)
-                return .handled
-            }
-            .onKeyPress(characters: .init(charactersIn: "+=-")) { press in
-                let step = press.characters == "-" ? -0.1 : 0.1
-                scale = min(max((scale + step) * 10, 7).rounded() / 10, 1.8)
-                return .handled
-            }
+        case kVK_RightArrow, kVK_DownArrow:
+            session.move(to: session.index + 1)
+        case kVK_LeftArrow, kVK_UpArrow:
+            session.move(to: session.index - 1)
+        default:
+            guard let key = event.charactersIgnoringModifiers, ["+", "=", "-"].contains(key) else { return false }
+            let step = key == "-" ? -0.1 : 0.1
+            scale = min(max(((scale + step) * 10).rounded() / 10, 0.7), 1.8)
+        }
+        return true
     }
 }
 

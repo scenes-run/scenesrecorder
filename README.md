@@ -22,8 +22,13 @@ revision of the shot of its line.
 
 `fn` `⇧` `` ` `` drops the running take, or goes back one line. When the window
 has focus: `Space` and `Return` do the same as the shortcut, `Esc` drops the
-running take, the arrows move between lines, and `+` and `-` change the text
-size. A click on a segment of the top strip opens that line.
+running take or, between takes, goes back to setup, the arrows move between
+lines, and `+` and `-` change the text size. A click on a segment of the top
+strip opens that line.
+
+Between takes, the source button in the top bar (app icon and window size)
+changes the recorded window or display, the window size, and the video
+height without leaving the session.
 
 ### Timing
 

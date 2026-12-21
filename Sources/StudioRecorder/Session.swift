@@ -23,7 +23,7 @@ final class Session {
     let scriptID: String?
     let scriptTitle: String
     let lines: [LinePlan]
-    let source: CaptureSource
+    private(set) var source: CaptureSource
     private(set) var index: Int
     private(set) var phase: Phase = .ready
     private(set) var error: String?
@@ -92,6 +92,29 @@ final class Session {
 
     func prepare() async throws {
         try await engine.prepare(source: source)
+    }
+
+    /// Record another window or display, or apply a new video height.
+    /// Only between takes.
+    func changeSource(_ new: CaptureSource) {
+        guard !isBusy, !ending else { return }
+        phase = .starting
+        run {
+            do {
+                if new.id == self.source.id {
+                    try await self.engine.reframe(source: new)
+                } else {
+                    try await self.engine.prepare(source: new)
+                    self.source = new
+                }
+                self.error = nil
+            } catch {
+                self.error = error.localizedDescription
+                try? await self.engine.prepare(source: self.source)
+            }
+            WindowSizer.raise(self.source.window)
+            self.phase = .ready
+        }
     }
 
     /// End the session. A take that runs is kept, never dropped.

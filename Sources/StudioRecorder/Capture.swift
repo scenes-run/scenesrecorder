@@ -221,16 +221,20 @@ final class CaptureEngine: NSObject {
         let fresh = try await CaptureSources.region(for: source)
         if fresh.displayID != region.displayID {
             try await prepare(source: source)
-        } else if fresh.rect != region.rect {
+        } else if fresh.rect != region.rect || size(of: fresh) != outputSize {
             try await stream.updateConfiguration(makeConfiguration(fresh))
             self.region = fresh
         }
     }
 
+    private func size(of region: CaptureRegion) -> CGSize {
+        StudioRecorder.outputSize(
+            points: region.pointSize, scale: CGFloat(region.filter.pointPixelScale), height: Settings.videoHeight)
+    }
+
     private func makeConfiguration(_ region: CaptureRegion) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        let size = StudioRecorder.outputSize(
-            points: region.pointSize, scale: CGFloat(region.filter.pointPixelScale), height: Settings.videoHeight)
+        let size = size(of: region)
         if let rect = region.rect { config.sourceRect = rect }
         config.width = Int(size.width)
         config.height = Int(size.height)

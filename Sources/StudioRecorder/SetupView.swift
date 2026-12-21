@@ -25,7 +25,10 @@ struct SetupView: View {
                     FieldRow(label: "Source") {
                         SourceCard(model: model) { pickingSource = true }
                             .popover(isPresented: $pickingSource, arrowEdge: .trailing) {
-                                SourcePicker(model: model) { pickingSource = false }
+                                SourcePicker(model: model) { source in
+                                    model.choose(source)
+                                    pickingSource = false
+                                }
                             }
                     }
                     FrameField(model: model)
@@ -285,7 +288,7 @@ private struct SourceCard: View {
     }
 }
 
-private struct SourceIcon: View {
+struct SourceIcon: View {
     let source: CaptureSource?
 
     var body: some View {
@@ -298,17 +301,18 @@ private struct SourceIcon: View {
     }
 }
 
-private struct SourcePicker: View {
+/// The windows and displays to record, as thumbnails.
+struct SourcePicker: View {
     @Bindable var model: AppModel
-    let done: () -> Void
+    var current: CaptureSource?
+    let pick: (CaptureSource) -> Void
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 12) {
                 ForEach(model.sources) { source in
                     Button {
-                        model.choose(source)
-                        done()
+                        pick(source)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             ZStack {
@@ -320,7 +324,7 @@ private struct SourcePicker: View {
                             .aspectRatio(16 / 10, contentMode: .fit)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .strokeBorder(source == model.source ? Theme.accent : .clear, lineWidth: 2))
+                                    .strokeBorder(source == (current ?? model.source) ? Theme.accent : .clear, lineWidth: 2))
                             HStack(spacing: 5) {
                                 SourceIcon(source: source)
                                 Text(source.title).stageText(11, weight: .medium).lineLimit(1)
@@ -333,7 +337,7 @@ private struct SourcePicker: View {
             }
             .padding(14)
         }
-        .frame(width: 520, height: 420)
+        .frame(minWidth: 420, idealWidth: 520, minHeight: 260, idealHeight: 420)
         .background(Theme.stage)
         .task { await model.loadSources() }
     }
@@ -341,7 +345,8 @@ private struct SourcePicker: View {
 
 // MARK: - Frame
 
-private struct FrameField: View {
+/// The window size (live, resized at once) and the video height.
+struct FrameField: View {
     @Bindable var model: AppModel
 
     var body: some View {
