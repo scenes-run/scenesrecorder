@@ -40,6 +40,8 @@ uploads it to Studio. Read `README.md` first.
   project, script, and source. `=record` also starts a take; `=flow` also
   stops it early, to check the stop at the end of the voice.
 - Take window pictures with `screencapture -o -l <window id>`.
+- Stop a check copy by its PID (`pgrep -f "release/StudioRecorder$"`).
+  Never `pkill -x StudioRecorder`: it also closes the installed app.
 - Never run the bridge `upload` command against the real Studio from a check,
   except into a project that you made for the check and delete after it. Use
   `"status": "draft"` in the job.
