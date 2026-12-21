@@ -8,7 +8,8 @@ revision of the shot of its line.
 ## How it works
 
 1. Select the project, the recording script, and the window (or display) to
-   record. Optionally, set the window size and the video height.
+   record. The frame field shows the size of the window now; a size from its
+   menu resizes the window at once. Set the video height.
 2. Push **Start**. The recorder waits on the first line.
 3. Read the line. Push the shortcut (`fn` `` ` ``) to start the take. A
    cursor in the voice-over text shows where the voice is.
@@ -16,7 +17,8 @@ revision of the shot of its line.
    the voice: an early push stops it at that point. After the end of the
    voice, the take continues until you push. The clock shows the time over
    the slot (amber, then red after 3 s).
-5. The recorder waits on the next line. Read it, then start again.
+5. The recorder waits on the next line that still needs a take. Read it,
+   then start again.
 
 `fn` `⇧` `` ` `` drops the running take, or goes back one line. When the window
 has focus: `Space` and `Return` do the same as the shortcut, `Esc` drops the
@@ -32,13 +34,33 @@ take is the spoken span of the line. The slot also includes the pause before
 the next line (up to 3 s). Lines without clips use the script duration and
 spread the sentences by length.
 
-With **Play voice-over** (speaker button), the recorder plays the clips of
-the line during the take. Takes record no audio.
+The recorder plays no audio: the cursor only shows what the voice will say,
+and when.
+
+### Lines that have a take
+
+A line is **Approved** or **In review** when a shot with an approved or
+in-review take names its line ID in its code, beat label, or title (also a
+range such as `B2-L1–B2-L4`). For example, `S01` with the beat label
+`B1-L1 + B1-L2` covers two lines. A take of this Mac on its way to Studio
+also puts its line in review. The strip shows these lines in green and amber,
+and the line shows a badge. By default, the recorder skips them when it moves
+to the next line; **Skip Approved and In Review** in the `…` menu turns this
+off. The arrows and the strip still open any line.
+
+### Picture and sound
+
+For a window, a take records the area of the window on its display, with
+the system audio of all apps except this one. So the take also shows the
+menus and pop-ups of the recorded app. The recorder brings the window to the
+front at the start of the session and of each take, and follows a new
+window position or size before each take. Another window over that area is
+in the take.
 
 ### Takes and uploads
 
-- Each take is an MP4 file (H.264, or HEVC in Settings, up to 60 fps) in
-  `~/Movies/Studio Recorder/<project>/`.
+- Each take is an MP4 file (H.264, or HEVC in Settings, up to 60 fps, AAC
+  stereo sound) in `~/Movies/Studio Recorder/<project>/`.
 - `~/Library/Application Support/Studio Recorder/takes.json` keeps the state
   of each take. The upload queue sends one take at a time and tries again
   after a failure (10 s, then up to 10 min).
@@ -46,7 +68,8 @@ the line during the take. Takes record no audio.
   of the stored file, and an idempotency key for each take. A repeat never
   makes a second revision.
 - The shot of a line has the line ID as its code (`B1-L3`, else `L03`).
-  The recorder makes the shot when it does not exist, and never changes an
+  The recorder makes the shot when it does not exist (with `shot_audio:
+  model`, so that Studio keeps the sound of the take), and never changes an
   existing shot. It adds the `shots` stage when the project has none.
 - A take that stopped before its end (quit, closed window) stays on disk with
   a warning in the takes list. It goes to Studio only when you push **Retry**.
@@ -85,7 +108,7 @@ scripts/check.sh        # all checks: build without warnings, tests, bridge lint
 - `Sources/StudioRecorder`: the app (SwiftUI in a floating `NSPanel`),
   ScreenCaptureKit capture, the shortcuts, the take store and its uploads.
 - `bridge/recorder_bridge.py`: the commands that the app runs in the
-  studiotools environment (`whoami`, `projects`, `project`, `media`,
+  studiotools environment (`whoami`, `projects`, `project`,
   `upload`). Each prints one JSON object.
 
 For checks without a person, see `AGENTS.md`.

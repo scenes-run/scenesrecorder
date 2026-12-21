@@ -35,6 +35,17 @@ final class TakeStore {
         takes.filter { $0.projectID == project && $0.lineCode == line && $0.status != .discarded }
     }
 
+    /// The state of LINE: BASE from the Studio shots, else in review when a
+    /// take of this Mac is on its way to Studio.
+    func state(of line: LinePlan, project: String, base: LineState) -> LineState {
+        if case .approved = base { return base }
+        let sent: Set<Take.Status> = [.pending, .uploading, .uploaded, .failed]
+        if takes(project: project, line: line.code).contains(where: { sent.contains($0.status) }) {
+            return .inReview(shot: line.code)
+        }
+        return base
+    }
+
     func nextTakeNumber(project: String, line: String) -> Int {
         (takes.filter { $0.projectID == project && $0.lineCode == line }.map(\.takeNumber).max() ?? 0) + 1
     }
@@ -165,6 +176,8 @@ final class TakeStore {
                 "start_s": line["timeline_start_s"] as? Double ?? 0,
                 "end_s": (line["timeline_start_s"] as? Double ?? 0) + take.plannedS,
                 "sort_order": take.lineIndex + 1,
+                // A new shot keeps the sound of its takes (system audio).
+                "effects": ["shot_audio": "model"],
             ],
             "recipe": recipe["recipe"] ?? [:],
         ]

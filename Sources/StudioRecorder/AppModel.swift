@@ -28,9 +28,9 @@ final class AppModel {
     var sources: [CaptureSource] = []
     var source: CaptureSource?
     var thumbnails: [String: NSImage] = [:]
-    var windowSize: WindowSize? = Settings.windowSize {
-        didSet { Settings.windowSize = windowSize }
-    }
+    /// The frame of the source now, in points: it follows a resize.
+    var sourceFrame: CGRect?
+    var frameError: String?
     var videoHeight: VideoHeight = Settings.videoHeight {
         didSet { Settings.videoHeight = videoHeight }
     }
@@ -140,6 +140,7 @@ final class AppModel {
         } else {
             source = CaptureSources.find(Settings.lastSource, in: list) ?? list.first
         }
+        trackSourceFrame()
         for item in list where thumbnails[item.id] == nil {
             Task {
                 if let image = await CaptureSources.thumbnail(of: item) { thumbnails[item.id] = image }
@@ -150,9 +151,59 @@ final class AppModel {
     func choose(_ source: CaptureSource) {
         self.source = source
         Settings.lastSource = source.memory
+        frameError = nil
+        trackSourceFrame()
         Task {
             if let image = await CaptureSources.thumbnail(of: source) { thumbnails[source.id] = image }
         }
+    }
+
+    /// Read the frame of the source again; a new size gets a new thumbnail.
+    func trackSourceFrame() {
+        guard let source else {
+            sourceFrame = nil
+            return
+        }
+        let frame: CGRect
+        switch source.kind {
+        case .window(let window):
+            guard let live = WindowSizer.liveFrame(of: window.windowID) else { return }
+            frame = live
+        case .display(let display):
+            frame = display.frame
+        }
+        let resized = sourceFrame?.size != frame.size
+        sourceFrame = frame
+        if resized, sourceFrame != nil {
+            Task {
+                if let image = await CaptureSources.thumbnail(of: await CaptureSources.refresh(source)) {
+                    thumbnails[source.id] = image
+                }
+            }
+        }
+    }
+
+    /// Resize the source window now.
+    func resizeSource(to size: WindowSize) {
+        guard let window = source?.window else { return }
+        frameError = nil
+        do {
+            try WindowSizer.resize(window, to: size.size)
+        } catch {
+            frameError = error.localizedDescription
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            trackSourceFrame()
+            if frameError == nil, let frame = sourceFrame, frame.size != size.size {
+                frameError = "The app keeps the window at \(Int(frame.width)) × \(Int(frame.height))."
+            }
+        }
+    }
+
+    /// The states of the lines: the shots of Studio and the takes of this Mac.
+    var lineStates: [LineState] {
+        StudioRecorderCore.lineStates(lines: lines, shots: bundle.value?.shots ?? [])
     }
 
     // MARK: Session
@@ -162,25 +213,15 @@ final class AppModel {
     }
 
     func start() async {
-        guard var source, let project else { return }
+        guard let source, let project else { return }
         starting = true
         startError = nil
         defer { starting = false }
-        if let size = windowSize, let window = source.window, window.frame.size != size.size {
-            do {
-                try WindowSizer.resize(window, to: size.size)
-                try? await Task.sleep(for: .milliseconds(250))
-                source = await CaptureSources.refresh(source)
-                self.source = source
-            } catch {
-                startError = error.localizedDescription
-                return
-            }
-        }
+        WindowSizer.raise(source.window)
         let title = localScript?.name ?? script?.label ?? "Script"
         let session = Session(
             project: project, scriptID: localScript == nil ? scriptID : nil, scriptTitle: title,
-            lines: lines, source: source, store: store)
+            lines: lines, shotStates: lineStates, source: source, store: store)
         do {
             try await session.prepare()
             self.session = session

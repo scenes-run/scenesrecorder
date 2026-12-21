@@ -27,12 +27,8 @@ final class Session {
     private(set) var index: Int
     private(set) var phase: Phase = .ready
     private(set) var error: String?
-    var playVoice = Settings.playVoice {
-        didSet { Settings.playVoice = playVoice }
-    }
 
     private let engine = CaptureEngine()
-    private let voice = VoicePlayer()
     private let store: TakeStore
     private var take: Take?
     /// The start of the running take; it stays set while the take stops.
@@ -41,18 +37,33 @@ final class Session {
     private var operation: Task<Void, Never>?
     private var ending = false
 
+    /// The state of each line from the shots of Studio when the session started.
+    private let shotStates: [LineState]
+    var skipCovered = Settings.skipCovered {
+        didSet {
+            Settings.skipCovered = skipCovered
+            if skipCovered, phase == .ready, let line, state(of: line).isCovered, let open = nextOpen(from: index) {
+                move(to: open)
+            }
+        }
+    }
+
     init(
         project: StudioProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
-        source: CaptureSource, store: TakeStore
+        shotStates: [LineState], source: CaptureSource, store: TakeStore
     ) {
         self.project = project
         self.scriptID = scriptID
         self.scriptTitle = scriptTitle
         self.lines = lines
+        self.shotStates = shotStates
         self.source = source
         self.store = store
-        let stored = scriptID.map(Settings.line(for:)) ?? 0
-        index = min(max(stored, 0), max(lines.count - 1, 0))
+        let stored = min(max(scriptID.map(Settings.line(for:)) ?? 0, 0), max(lines.count - 1, 0))
+        index = stored
+        if skipCovered, let line, state(of: line).isCovered {
+            index = nextOpen(from: stored) ?? nextOpen(from: 0) ?? stored
+        }
         engine.onStreamStop = { [weak self] reason in
             self?.takeBroke(reason, restart: true)
         }
@@ -81,17 +92,36 @@ final class Session {
 
     func prepare() async throws {
         try await engine.prepare(source: source)
-        voice.prefetch(Array(lines[index...].prefix(3)))
     }
 
     /// End the session. A take that runs is kept, never dropped.
     func end() async {
         ending = true
         closeTask?.cancel()
-        voice.stop()
         await operation?.value
         if take != nil { await stopTake(hold: "Stopped before its end.") }
         await engine.teardown()
+    }
+
+    // MARK: Line states
+
+    /// Approved or in review in Studio, or with a take of this Mac that is
+    /// on its way to Studio.
+    func state(of line: LinePlan) -> LineState {
+        let base = shotStates.indices.contains(line.index) ? shotStates[line.index] : .open
+        return store.state(of: line, project: project.id, base: base)
+    }
+
+    /// The first line from START on that still needs a take.
+    func nextOpen(from start: Int) -> Int? {
+        guard start < lines.count else { return nil }
+        return lines[max(start, 0)...].first { !state(of: $0).isCovered }?.index
+    }
+
+    /// The lines that come after the current one.
+    var upcoming: [LinePlan] {
+        let after = lines.dropFirst(index + 1)
+        return Array((skipCovered ? after.filter { !state(of: $0).isCovered } : Array(after)).prefix(8))
     }
 
     // MARK: Actions
@@ -147,7 +177,6 @@ final class Session {
         phase = .ready
         error = nil
         remember()
-        voice.prefetch(Array(lines[index...].prefix(3)))
     }
 
     func restart() { move(to: 0) }
@@ -180,11 +209,12 @@ final class Session {
         store.add(take, recipe: recipe(for: line, take: take, durationS: 0))
         self.take = take
         do {
+            WindowSizer.raise(source.window)
+            try await engine.reframe(source: source)
             try await engine.startTake(to: url)
             let since = Date()
             takeSince = since
             phase = .recording(since: since)
-            if playVoice { voice.play(line) }
         } catch {
             store.discard(take.id)
             self.take = nil
@@ -198,7 +228,6 @@ final class Session {
     private func stopTake(hold: String? = nil) async {
         guard let take, let line else { return }
         closeTask?.cancel()
-        voice.stop()
         let since = takeSince ?? take.createdAt
         var failure: String?
         do {
@@ -221,7 +250,6 @@ final class Session {
 
     private func discardTake() async {
         guard let take else { return }
-        voice.stop()
         try? await engine.stopTake()
         store.discard(take.id)
         self.take = nil
@@ -230,15 +258,15 @@ final class Session {
     }
 
     private func advance() {
-        if index + 1 >= lines.count {
+        let target = skipCovered ? nextOpen(from: index + 1) : (index + 1 < lines.count ? index + 1 : nil)
+        guard let target else {
             phase = .done
             if let scriptID { Settings.setLine(0, for: scriptID) }
             return
         }
-        index += 1
+        index = target
         phase = .ready
         remember()
-        voice.prefetch(Array(lines[index...].prefix(3)))
     }
 
     private func remember() {
@@ -256,7 +284,6 @@ final class Session {
         take = nil
         takeSince = nil
         closeTask?.cancel()
-        voice.stop()
         if !ending { phase = .ready }
         error = reason
         guard restart, !ending else { return }

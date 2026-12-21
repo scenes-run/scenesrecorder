@@ -49,6 +49,23 @@ enum WindowSizer {
         }
     }
 
+    /// The frame of a window now (top-left coordinates), from the window server.
+    static func liveFrame(of id: CGWindowID) -> CGRect? {
+        guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]],
+              let bounds = list.first?[kCGWindowBounds as String] as? [String: CGFloat]
+        else { return nil }
+        return CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
+    }
+
+    /// Bring WINDOW to the front: other windows on its area would be recorded.
+    static func raise(_ window: SCWindow?) {
+        guard let window, let pid = window.owningApplication?.processID else { return }
+        if let element = element(for: window, pid: pid) {
+            AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        }
+        NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+
     static func resize(_ window: SCWindow, to size: CGSize) throws {
         guard Permissions.accessibility else { throw WindowSizerError.noAccess }
         guard let pid = window.owningApplication?.processID, let element = element(for: window, pid: pid) else {
@@ -59,7 +76,7 @@ enum WindowSizer {
         if let visible = screen(of: window)?.visibleFrame, let primary = NSScreen.screens.first {
             // AX uses top-left coordinates from the top of the primary screen.
             let top = primary.frame.maxY - visible.maxY
-            var origin = window.frame.origin
+            var origin = (liveFrame(of: window.windowID) ?? window.frame).origin
             origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
             origin.y = min(max(origin.y, top), top + visible.height - size.height)
             var point = origin
@@ -94,18 +111,22 @@ enum WindowSizer {
         return value as? String
     }
 
+    /// The pixel scale of the screen that shows most of FRAME (top-left based).
+    static func scale(at frame: CGRect) -> CGFloat {
+        screen(of: frame)?.backingScaleFactor ?? 2
+    }
+
     private static func screen(of window: SCWindow) -> NSScreen? {
+        screen(of: liveFrame(of: window.windowID) ?? window.frame)
+    }
+
+    private static func screen(of frame: CGRect) -> NSScreen? {
         guard let primary = NSScreen.screens.first else { return nil }
-        // SCWindow frames are top-left based; NSScreen frames bottom-left.
-        let frame = window.frame
+        // Window frames are top-left based; NSScreen frames bottom-left.
         let flipped = CGRect(
             x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
         return NSScreen.screens.max { a, b in
             a.frame.intersection(flipped).area < b.frame.intersection(flipped).area
         }
     }
-}
-
-private extension CGRect {
-    var area: CGFloat { isNull ? 0 : width * height }
 }

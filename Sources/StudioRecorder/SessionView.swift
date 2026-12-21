@@ -21,7 +21,7 @@ struct SessionView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         CurrentLine(session: session, line: line, scale: scale)
-                        UpcomingLines(lines: Array(session.lines.dropFirst(session.index + 1).prefix(8)), scale: scale)
+                        UpcomingLines(lines: session.upcoming, session: session, scale: scale)
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
@@ -48,19 +48,13 @@ private struct SessionBar: View {
                 Text(session.project.title).stageText(10, color: Theme.faint).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if session.line?.sentences.contains(where: { $0.mediaID != nil }) == true {
-                BarButton(
-                    symbol: session.playVoice ? "speaker.wave.2.fill" : "speaker.slash",
-                    label: session.playVoice ? "Mute voice-over" : "Play voice-over",
-                    tint: session.playVoice ? Theme.accent : Theme.muted
-                ) { session.playVoice.toggle() }
-            }
             TakesButton(model: model)
             Menu {
                 Button("End Session") { Task { await model.endSession() } }
                     .disabled(session.isBusy)
                 Button("Restart Script") { session.restart() }
                     .disabled(session.isBusy)
+                Toggle("Skip Approved and In Review", isOn: $session.skipCovered)
                 Divider()
                 Button("Settings…") { model.showSettings = true }
             } label: {
@@ -168,8 +162,11 @@ private struct LineStrip: View {
     private func color(line: LinePlan, takes: [Take], current: Bool) -> Color {
         if current { return session.takeStart == nil ? Theme.accent : Theme.record }
         if takes.contains(where: { $0.status == .refused || $0.status == .failed }) { return Theme.record.opacity(0.8) }
-        if takes.contains(where: { $0.status == .uploaded }) { return Theme.text.opacity(0.55) }
-        if !takes.isEmpty { return Theme.text.opacity(0.35) }
+        switch session.state(of: line) {
+        case .approved: return Theme.good.opacity(0.7)
+        case .inReview: return Theme.accent.opacity(0.45)
+        case .open: break
+        }
         return Theme.text.opacity(0.14)
     }
 }
@@ -185,12 +182,17 @@ private struct CurrentLine: View {
         TimelineView(.animation(paused: session.takeStart == nil)) { context in
             let elapsed = session.takeStart.map { context.date.timeIntervalSince($0) }
             VStack(alignment: .leading, spacing: 12) {
-                if let chapter = line.chapter {
-                    Text(chapter.uppercased())
-                        .font(.system(size: 9.5 * scale, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
+                let state = session.state(of: line)
+                if line.chapter != nil || state.isCovered {
+                    HStack(spacing: 8) {
+                        Text((line.chapter ?? "").uppercased())
+                            .font(.system(size: 9.5 * scale, weight: .semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(Theme.faint)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        StateBadge(state: state)
+                    }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(line.code)
@@ -226,6 +228,35 @@ private struct CurrentLine: View {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(session.takeStart == nil ? Theme.line : Theme.record.opacity(0.55), lineWidth: 1))
         }
+    }
+}
+
+/// `Approved · S01` or `In review · B1-L3`.
+struct StateBadge: View {
+    let state: LineState
+
+    var body: some View {
+        switch state {
+        case .open:
+            EmptyView()
+        case .approved(let shot):
+            badge("Approved", shot, Theme.good)
+        case .inReview(let shot):
+            badge("In review", shot, Theme.accent)
+        }
+    }
+
+    private func badge(_ title: String, _ shot: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text(title).font(.system(size: 10, weight: .semibold))
+            Text(shot).font(Theme.mono(9.5, weight: .semibold)).opacity(0.7)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 7)
+        .frame(height: 18)
+        .background(Capsule().fill(color.opacity(0.12)))
+        .fixedSize()
     }
 }
 
@@ -366,6 +397,7 @@ private struct ReadingText: View {
 
 private struct UpcomingLines: View {
     let lines: [LinePlan]
+    let session: Session
     let scale: Double
 
     var body: some View {
@@ -381,6 +413,14 @@ private struct UpcomingLines: View {
                             .foregroundStyle(Theme.muted)
                             .lineLimit(1)
                         Spacer(minLength: 4)
+                        switch session.state(of: line) {
+                        case .approved:
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 10 * scale)).foregroundStyle(Theme.good)
+                        case .inReview:
+                            Image(systemName: "circle.dotted").font(.system(size: 10 * scale)).foregroundStyle(Theme.accent)
+                        case .open:
+                            EmptyView()
+                        }
                         Text(formatSpan(line.plannedS))
                             .font(Theme.rounded(10.5 * scale, weight: .medium))
                             .foregroundStyle(Theme.faint)
@@ -475,7 +515,9 @@ private struct DoneView: View {
                                 .frame(width: 52, alignment: .leading)
                             Text(line.title).stageText(12, color: Theme.muted).lineLimit(1)
                             Spacer(minLength: 4)
-                            if let take {
+                            if take == nil, session.state(of: line).isCovered {
+                                StateBadge(state: session.state(of: line))
+                            } else if let take {
                                 Text(formatSpan(take.durationS))
                                     .font(Theme.rounded(11, weight: .medium))
                                     .foregroundStyle(take.durationS > line.plannedS + overLimitS ? Theme.accent : Theme.muted)

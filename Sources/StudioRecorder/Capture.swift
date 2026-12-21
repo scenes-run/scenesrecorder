@@ -103,16 +103,34 @@ enum CaptureSources {
         return NSImage(cgImage: image, size: NSSize(width: config.width, height: config.height))
     }
 
+    /// The filter for thumbnails: the window alone.
     static func contentFilter(for source: CaptureSource) async throws -> SCContentFilter {
+        if case .window(let window) = source.kind { return SCContentFilter(desktopIndependentWindow: window) }
+        return try await region(for: source).filter
+    }
+
+    /// What a take records: the display without this app, cut to the window
+    /// for a window source. A display filter gives the audio of all apps
+    /// (a window filter gives only the audio of its app), and it shows the
+    /// menus and pop-ups of the recorded app.
+    static func region(for source: CaptureSource) async throws -> CaptureRegion {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         switch source.kind {
-        case .window(let window):
-            return SCContentFilter(desktopIndependentWindow: window)
         case .display(let display):
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let own = content.applications.filter {
-                $0.processID == ProcessInfo.processInfo.processIdentifier
-            }
-            return SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+            let current = content.displays.first { $0.displayID == display.displayID } ?? display
+            let filter = SCContentFilter(display: current, excludingApplications: own, exceptingWindows: [])
+            return CaptureRegion(filter: filter, displayID: current.displayID, rect: nil, pointSize: current.frame.size)
+        case .window(let window):
+            let frame = WindowSizer.liveFrame(of: window.windowID) ?? window.frame
+            guard let display = content.displays.max(by: {
+                $0.frame.intersection(frame).area < $1.frame.intersection(frame).area
+            }) else { throw CaptureError.stopped("No display shows the window.") }
+            let local = frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+                .intersection(CGRect(origin: .zero, size: display.frame.size)).integral
+            guard !local.isEmpty else { throw CaptureError.stopped("The window is off screen.") }
+            let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+            return CaptureRegion(filter: filter, displayID: display.displayID, rect: local, pointSize: local.size)
         }
     }
 
@@ -121,6 +139,19 @@ enum CaptureSources {
         guard let list = try? await list() else { return source }
         return list.first { $0.id == source.id } ?? source
     }
+}
+
+/// The part of a display that a take records.
+struct CaptureRegion {
+    let filter: SCContentFilter
+    let displayID: CGDirectDisplayID
+    /// The window area in display points; nil for the whole display.
+    let rect: CGRect?
+    let pointSize: CGSize
+}
+
+extension CGRect {
+    var area: CGFloat { isNull ? 0 : width * height }
 }
 
 /// The pixel size of a take: the source at its native pixels, scaled down
@@ -157,6 +188,7 @@ final class CaptureEngine: NSObject {
     private var startWaiter: CheckedContinuation<Void, Error>?
     private var finishWaiter: CheckedContinuation<Void, Error>?
     private var stopping: Task<Void, Error>?
+    private var region: CaptureRegion?
     private let delegateProxy = DelegateProxy()
     private(set) var outputSize: CGSize = .zero
     /// The stream stopped by itself, for example when the window closed.
@@ -173,19 +205,33 @@ final class CaptureEngine: NSObject {
 
     func prepare(source: CaptureSource) async throws {
         await teardown()
-        let filter = try await CaptureSources.contentFilter(for: source)
-        let config = makeConfiguration(filter: filter)
-        let stream = SCStream(filter: filter, configuration: config, delegate: delegateProxy)
-        // A stream needs one sample output to run; frames are dropped.
+        let region = try await CaptureSources.region(for: source)
+        let stream = SCStream(filter: region.filter, configuration: makeConfiguration(region), delegate: delegateProxy)
+        // A stream needs sample outputs to run; their samples are dropped.
         try stream.addStreamOutput(delegateProxy, type: .screen, sampleHandlerQueue: DelegateProxy.queue)
+        try stream.addStreamOutput(delegateProxy, type: .audio, sampleHandlerQueue: DelegateProxy.queue)
         try await stream.startCapture()
         self.stream = stream
+        self.region = region
     }
 
-    private func makeConfiguration(filter: SCContentFilter) -> SCStreamConfiguration {
+    /// Follow the window before a take: a new area or a new display.
+    func reframe(source: CaptureSource) async throws {
+        guard let stream, let region, !isRecording else { return }
+        let fresh = try await CaptureSources.region(for: source)
+        if fresh.displayID != region.displayID {
+            try await prepare(source: source)
+        } else if fresh.rect != region.rect {
+            try await stream.updateConfiguration(makeConfiguration(fresh))
+            self.region = fresh
+        }
+    }
+
+    private func makeConfiguration(_ region: CaptureRegion) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
         let size = StudioRecorder.outputSize(
-            points: filter.contentRect.size, scale: CGFloat(filter.pointPixelScale), height: Settings.videoHeight)
+            points: region.pointSize, scale: CGFloat(region.filter.pointPixelScale), height: Settings.videoHeight)
+        if let rect = region.rect { config.sourceRect = rect }
         config.width = Int(size.width)
         config.height = Int(size.height)
         config.scalesToFit = true
@@ -194,7 +240,11 @@ final class CaptureEngine: NSObject {
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(Settings.frameRate))
         config.showsCursor = true
         config.queueDepth = 6
-        config.capturesAudio = false
+        // System audio goes into the take; this app plays nothing.
+        config.capturesAudio = true
+        config.excludesCurrentProcessAudio = true
+        config.sampleRate = 48_000
+        config.channelCount = 2
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         outputSize = size
@@ -263,6 +313,7 @@ final class CaptureEngine: NSObject {
         if isRecording || stopping != nil { try? await stopTake() }
         if let stream { try? await stream.stopCapture() }
         stream = nil
+        region = nil
     }
 
     private func resumeStart(_ output: SCRecordingOutput, with error: Error?) {

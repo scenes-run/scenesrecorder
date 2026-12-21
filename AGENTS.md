@@ -29,8 +29,11 @@ uploads it to Studio. Read `README.md` first.
 ### Check the app without a person
 
 - `.build/release/StudioRecorder --selftest [window name]` records two takes
-  of a window on one stream and checks the files. Run it from a terminal
-  that has Screen Recording access.
+  of a window on one stream and checks the files. It plays a short system
+  sound to check the audio track. Run it from a terminal that has Screen
+  Recording access.
+- `.build/release/StudioRecorder --selftest --resize NAME WIDTHxHEIGHT`
+  resizes a window with the app code. Put the window back after the check.
 - `STUDIORECORDER_SANDBOX=DIR` keeps the takes and their records in DIR and
   turns uploads off. Always set it when you start the app for a check.
 - `STUDIORECORDER_AUTOSTART=1` starts a session at launch with the last

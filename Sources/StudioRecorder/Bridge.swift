@@ -159,6 +159,7 @@ struct ProjectBundle: Sendable {
     let project: StudioProject
     let scripts: [StudioScript]
     let clips: [VoiceClip]
+    let shots: [ShotInfo]
     let webURL: URL?
 }
 
@@ -182,17 +183,12 @@ extension Bridge {
         }
         let clipData = try JSONSerialization.data(withJSONObject: answer["clips"] ?? [])
         let clips = (try? JSONDecoder().decode([VoiceClip].self, from: clipData)) ?? []
+        let shotData = try JSONSerialization.data(withJSONObject: answer["shots"] ?? [])
+        let shots = (try? JSONDecoder().decode([ShotInfo].self, from: shotData)) ?? []
         let web = (answer["web_url"] as? String).flatMap(URL.init(string:))
-        return ProjectBundle(project: project, scripts: scripts, clips: clips, webURL: web)
+        return ProjectBundle(project: project, scripts: scripts, clips: clips, shots: shots, webURL: web)
     }
 
-    func download(media: String, into folder: URL) async throws -> URL {
-        let answer = try await run(["media", "--id", media, "--out", folder.path])
-        guard let path = answer["path"] as? String else {
-            throw BridgeError(message: "Studio sent no file.", status: nil, retryable: true)
-        }
-        return URL(fileURLWithPath: path)
-    }
 }
 
 extension StudioProject {

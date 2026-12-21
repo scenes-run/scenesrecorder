@@ -88,16 +88,10 @@ enum Settings {
         set { defaults.set(newValue, forKey: "frameRate") }
     }
 
-    static var windowSize: WindowSize? {
-        get { decode("windowSize") }
-        set {
-            if let newValue { encode(newValue, "windowSize") } else { defaults.removeObject(forKey: "windowSize") }
-        }
-    }
-
-    static var playVoice: Bool {
-        get { defaults.bool(forKey: "playVoice") }
-        set { defaults.set(newValue, forKey: "playVoice") }
+    /// Wait on the next line that has no approved or in-review take.
+    static var skipCovered: Bool {
+        get { defaults.object(forKey: "skipCovered") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "skipCovered") }
     }
 
     static var lastProjectID: String? {
@@ -156,11 +150,6 @@ enum Folders {
         if let sandbox { return ensure(sandbox.appendingPathComponent("Support", isDirectory: true)) }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return ensure(base.appendingPathComponent("Studio Recorder", isDirectory: true))
-    }
-
-    static var voiceCache: URL {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return ensure(base.appendingPathComponent("Studio Recorder/voice", isDirectory: true))
     }
 
     private static func ensure(_ url: URL) -> URL {

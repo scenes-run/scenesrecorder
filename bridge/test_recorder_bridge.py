@@ -138,6 +138,14 @@ class FakeStudio:
 
     def list_revisions(self, pid: str, **filters: Any) -> RevisionListResponse:
         items = [
+            _revision(id="t1", stage="shots", revision_kind="take", shot_id="S01"),
+            _revision(
+                id="t2",
+                stage="shots",
+                revision_kind="take",
+                shot_id="S01",
+                status="approved",
+            ),
             _revision(
                 id="s1",
                 stage="script",
@@ -161,7 +169,16 @@ class FakeStudio:
                 text_content="  ",
             ),
         ]
-        return RevisionListResponse(items=items, next_cursor=None)
+        matching = [
+            r
+            for r in items
+            if all(
+                getattr(r, k) == v
+                for k, v in filters.items()
+                if k in ("stage", "revision_kind")
+            )
+        ]
+        return RevisionListResponse(items=matching, next_cursor=None)
 
     def close(self) -> None:
         pass
@@ -256,12 +273,12 @@ def test_upload_refuses_other_stored_file(
 
 
 def test_project_filters_scripts_and_clips(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out = _run(
-        ["project", "--project", "creation-process"], FakeStudio(stages=[]), capsys
-    )
+    studio = FakeStudio(stages=[], shots=[{"id": "S01", "code": "S01"}])
+    code, out = _run(["project", "--project", "creation-process"], studio, capsys)
     assert code == 0
     assert [s["id"] for s in out["scripts"]] == ["s2"]
     assert [c["id"] for c in out["clips"]] == ["c1", "c2"]
+    assert out["shots"][0]["takes"] == {"review": 1, "approved": 1}
     assert out["web_url"] == "https://studio.example.com"
 
 

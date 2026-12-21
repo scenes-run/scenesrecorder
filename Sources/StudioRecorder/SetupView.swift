@@ -178,8 +178,14 @@ private struct ScriptField: View {
         if !lines.isEmpty {
             let total = lines.reduce(0) { $0 + $1.plannedS }
             let voiced = lines.filter(\.timedByVoice).count
+            let open = zip(lines, model.lineStates).filter { line, base in
+                !model.store.state(of: line, project: model.projectID ?? "", base: base).isCovered
+            }.count
             HStack(spacing: 10) {
                 Label("\(lines.count)", systemImage: "list.bullet")
+                if open < lines.count {
+                    Label("\(open) to record", systemImage: "record.circle")
+                }
                 Label(formatClock(total), systemImage: "clock")
                 if voiced > 0 {
                     Label(voiced == lines.count ? "Voice" : "Voice \(voiced)/\(lines.count)", systemImage: "waveform")
@@ -342,29 +348,48 @@ private struct FrameField: View {
         FieldRow(label: "Frame") {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    FieldMenu(title: model.windowSize?.label ?? "Window as is") {
-                        Button("Window as is") { model.windowSize = nil }
-                        Divider()
-                        ForEach(sizes) { size in
-                            Button(size.label) { model.windowSize = size }
+                    if model.source?.window != nil {
+                        FieldMenu(title: sizeLabel, detail: "pt") {
+                            ForEach(sizes) { size in
+                                Button {
+                                    model.resizeSource(to: size)
+                                } label: {
+                                    if size.size == model.sourceFrame?.size {
+                                        Label(size.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(size.label)
+                                    }
+                                }
+                            }
                         }
                     }
-                    .disabled(model.source?.window == nil)
                     FieldMenu(title: model.videoHeight.label) {
                         ForEach(VideoHeight.allCases) { height in
                             Button(height.label) { model.videoHeight = height }
                         }
                     }
-                    .frame(width: 96)
+                    .frame(maxWidth: model.source?.window != nil ? 96 : .infinity)
                 }
-                if let pixels {
-                    Text("\(Int(pixels.width)) × \(Int(pixels.height)) · \(Settings.codec.label) · \(Settings.frameRate) fps")
+                if let error = model.frameError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .stageText(11, color: Theme.record)
+                        .padding(.leading, 2)
+                } else if let pixels {
+                    Text(verbatim: "\(Int(pixels.width)) × \(Int(pixels.height)) · \(Settings.codec.label) · \(Settings.frameRate) fps · Sound")
                         .font(Theme.rounded(11, weight: .medium))
                         .foregroundStyle(Theme.faint)
                         .padding(.leading, 2)
                 }
             }
         }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            model.trackSourceFrame()
+        }
+    }
+
+    private var sizeLabel: String {
+        guard let size = model.sourceFrame?.size else { return "Window" }
+        return "\(Int(size.width)) × \(Int(size.height))"
     }
 
     private var sizes: [WindowSize] {
@@ -372,11 +397,9 @@ private struct FrameField: View {
         return WindowSizer.fittingSizes(for: window)
     }
 
-    /// The pixel size of the takes with these choices.
+    /// The pixel size of the takes for the frame of the source now.
     private var pixels: CGSize? {
-        guard let source = model.source else { return nil }
-        let points = model.source?.window != nil ? (model.windowSize?.size ?? source.pointSize) : source.pointSize
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        return outputSize(points: points, scale: scale, height: model.videoHeight)
+        guard let frame = model.sourceFrame else { return nil }
+        return outputSize(points: frame.size, scale: WindowSizer.scale(at: frame), height: model.videoHeight)
     }
 }

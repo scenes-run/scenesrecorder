@@ -111,6 +111,7 @@ def project(client: StudioClient, ref: str) -> Result:
     row = detail["project"]
     pid = str(row["id"])
     origin = web_origin(client)
+    takes = _shot_takes(client, pid)
     return {
         "ok": True,
         "project": {
@@ -128,27 +129,16 @@ def project(client: StudioClient, ref: str) -> Result:
                 "id": s["id"],
                 "code": s.get("code"),
                 "title": s.get("title") or "",
+                "beat_label": s.get("beat_label") or "",
                 "start_s": s.get("start_s"),
                 "end_s": s.get("end_s"),
+                "takes": takes.get(str(s["id"]), {}),
             }
             for s in detail.get("shots") or []
         ],
         "web_url": origin,
         "project_url": f"{origin}/projects/{pid}",
     }
-
-
-def media(client: StudioClient, media_id: str, out: Path) -> Result:
-    """Download media to `OUT/<media_id>/<name>`; keep a file with the same SHA-256.
-
-    The media folder keeps two media with the same file name apart.
-    """
-    if not media_id or Path(media_id).name != media_id or media_id.startswith("."):
-        raise BridgeError(f"Bad media ID {media_id!r}.")
-    folder = out / media_id
-    folder.mkdir(parents=True, exist_ok=True)
-    path = client.download_media(media_id, folder)
-    return {"ok": True, "path": str(path)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +267,16 @@ def _iter_revisions(
         cursor = page.next_cursor
 
 
+def _shot_takes(client: StudioClient, pid: str) -> dict[str, dict[str, int]]:
+    """Count the takes of each shot by status: `{shot_id: {"approved": 1}}`."""
+    counts: dict[str, dict[str, int]] = {}
+    for rev in _iter_revisions(client, pid, stage=TAKE_STAGE, revision_kind="take"):
+        if rev.shot_id:
+            by_status = counts.setdefault(rev.shot_id, {})
+            by_status[rev.status] = by_status.get(rev.status, 0) + 1
+    return counts
+
+
 def _scripts(client: StudioClient, pid: str) -> list[Result]:
     """Return the script revisions with text that are not rejected, newest first."""
     found: dict[str, RevisionOut] = {}
@@ -344,7 +344,7 @@ def _ensure_shot(
             return str(row["id"]), str(row["code"])
     fields = {
         k: spec[k]
-        for k in ("title", "beat_label", "start_s", "end_s", "sort_order")
+        for k in ("title", "beat_label", "start_s", "end_s", "sort_order", "effects")
         if spec.get(k) is not None
     }
     row = client.upsert_shot(pid, UpsertShotRequest(code=code, **fields))["shot"]
@@ -431,9 +431,6 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("projects", help="List the projects that are not discarded.")
     p = sub.add_parser("project", help="Read what the recorder needs of one project.")
     p.add_argument("--project", required=True, help="Project ID or slug.")
-    m = sub.add_parser("media", help="Download media into a folder.")
-    m.add_argument("--id", required=True, dest="media_id")
-    m.add_argument("--out", required=True, type=Path)
     u = sub.add_parser("upload", help="Upload a take from a job file.")
     u.add_argument("--job", required=True, type=Path)
     return parser
@@ -448,8 +445,6 @@ def run(args: argparse.Namespace, client: StudioClient) -> Result:
             return projects(client)
         case "project":
             return project(client, args.project)
-        case "media":
-            return media(client, args.media_id, args.out)
         case "upload":
             return upload(client, Job.read(args.job))
     raise BridgeError(f"Unknown command {args.cmd!r}.")
