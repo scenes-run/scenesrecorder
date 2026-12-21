@@ -38,7 +38,7 @@ final class Session {
     private var ending = false
 
     /// The state of each line from the shots of Studio when the session started.
-    private let shotStates: [LineState]
+    private var shotStates: [LineState]
     var skipCovered = Settings.skipCovered {
         didSet {
             Settings.skipCovered = skipCovered
@@ -127,6 +127,11 @@ final class Session {
     }
 
     // MARK: Line states
+
+    func update(shotStates: [LineState]) {
+        guard shotStates.count == lines.count else { return }
+        self.shotStates = shotStates
+    }
 
     /// Approved or in review in Studio, or with a take of this Mac that is
     /// on its way to Studio.

@@ -51,7 +51,9 @@ range such as `B2-L1–B2-L4`). For example, `S01` with the beat label
 also puts its line in review. The strip shows these lines in green and amber,
 and the line shows a badge. By default, the recorder skips them when it moves
 to the next line; **Skip Approved and In Review** in the `…` menu turns this
-off. The arrows and the strip still open any line.
+off. The arrows and the strip still open any line. The recorder reads the
+shots when you select the project; **Sync with Studio** in the takes menu
+(cloud button) reads them again, for example after an approval.
 
 ### Picture and sound
 

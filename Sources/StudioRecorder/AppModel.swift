@@ -42,6 +42,8 @@ final class AppModel {
     var starting = false
     var showSettings = false
     var showTakes = false
+    var syncing = false
+    var syncError: String?
 
     init() {
         HotkeyCenter.shared.handler = { [weak self] action in
@@ -86,6 +88,25 @@ final class AppModel {
         } catch {
             guard projectID == id else { return }
             bundle = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Read the shots and their takes from Studio again (approvals, reviews),
+    /// and give the new line states to the session.
+    func syncStudio() async {
+        guard let id = projectID, !syncing else { return }
+        syncing = true
+        syncError = nil
+        defer { syncing = false }
+        do {
+            let loaded = try await Bridge.current().project(id)
+            guard projectID == id else { return }
+            bundle = .loaded(loaded)
+            if let session, session.project.id == id {
+                session.update(shotStates: lineStates(for: session.lines))
+            }
+        } catch {
+            syncError = error.localizedDescription
         }
     }
 
@@ -203,6 +224,10 @@ final class AppModel {
 
     /// The states of the lines: the shots of Studio and the takes of this Mac.
     var lineStates: [LineState] {
+        lineStates(for: lines)
+    }
+
+    private func lineStates(for lines: [LinePlan]) -> [LineState] {
         StudioRecorderCore.lineStates(lines: lines, shots: bundle.value?.shots ?? [])
     }
 

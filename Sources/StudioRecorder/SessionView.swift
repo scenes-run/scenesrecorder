@@ -170,7 +170,7 @@ struct TakesButton: View {
             badgeColor: failed > 0 ? Theme.record : Theme.accent
         ) { model.showTakes.toggle() }
             .popover(isPresented: $model.showTakes, arrowEdge: .bottom) {
-                TakesView(store: store)
+                TakesView(model: model)
             }
     }
 }

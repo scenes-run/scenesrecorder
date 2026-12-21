@@ -3,9 +3,10 @@ import SwiftUI
 
 /// The takes of all sessions, the ones that still need an upload first.
 struct TakesView: View {
-    let store: TakeStore
+    @Bindable var model: AppModel
 
     var body: some View {
+        let store = model.store
         let takes = store.takes
             .filter { $0.status != .discarded }
             .sorted { a, b in
@@ -20,12 +21,21 @@ struct TakesView: View {
                         .buttonStyle(PrimaryButtonStyle(tint: Theme.accent, filled: false, compact: true))
                         .fixedSize()
                 }
+                SyncButton(model: model)
                 BarButton(symbol: "folder", label: "Show in Finder") {
                     NSWorkspace.shared.open(Folders.recordings)
                 }
             }
             .padding(.horizontal, 12)
             .frame(height: 42)
+            if let error = model.syncError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .stageText(10.5, color: Theme.record)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+            }
             Rectangle().fill(Theme.line).frame(height: 1)
             if takes.isEmpty {
                 Image(systemName: "film.stack")
@@ -43,8 +53,27 @@ struct TakesView: View {
                 }
             }
         }
-        .frame(width: 340, height: takes.isEmpty ? 162 : min(420, CGFloat(takes.count) * 46 + 52))
+        .frame(width: 340, height: (takes.isEmpty ? 162 : min(420, CGFloat(takes.count) * 46 + 52)) + (model.syncError == nil ? 0 : 36))
         .background(Theme.stage)
+    }
+}
+
+/// Reads the approvals and reviews from Studio again.
+private struct SyncButton: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.syncing {
+            ProgressView().controlSize(.small).frame(width: 28, height: 26)
+        } else {
+            BarButton(
+                symbol: "arrow.triangle.2.circlepath", label: "Sync with Studio",
+                tint: model.syncError == nil ? Theme.muted : Theme.record
+            ) {
+                Task { await model.syncStudio() }
+            }
+            .disabled(model.projectID == nil)
+        }
     }
 }
 
