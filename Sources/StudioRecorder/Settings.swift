@@ -1,0 +1,170 @@
+import AppKit
+import Foundation
+
+/// Output resolution of the takes, by height. The width follows the source.
+enum VideoHeight: Int, CaseIterable, Identifiable, Codable {
+    case native = 0
+    case p720 = 720
+    case p1080 = 1080
+    case p1440 = 1440
+    case p2160 = 2160
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .native: "Native"
+        case .p2160: "4K"
+        default: "\(rawValue)p"
+        }
+    }
+}
+
+enum VideoCodec: String, CaseIterable, Identifiable, Codable {
+    case h264, hevc
+
+    var id: String { rawValue }
+    var label: String { self == .h264 ? "H.264" : "HEVC" }
+}
+
+/// A window size in points, applied to the source window before a session.
+struct WindowSize: Hashable, Codable, Identifiable {
+    let width: Int
+    let height: Int
+
+    var id: String { "\(width)x\(height)" }
+    var label: String { "\(width) × \(height)" }
+    var size: CGSize { CGSize(width: width, height: height) }
+
+    static let presets = [
+        WindowSize(width: 1280, height: 720),
+        WindowSize(width: 1440, height: 810),
+        WindowSize(width: 1600, height: 900),
+        WindowSize(width: 1920, height: 1080),
+    ]
+}
+
+/// User settings, kept in `UserDefaults`.
+enum Settings {
+    private static var defaults: UserDefaults { .standard }
+
+    static var studiotoolsURL: URL {
+        get {
+            if let path = defaults.string(forKey: "studiotoolsPath"), !path.isEmpty {
+                return URL(fileURLWithPath: path)
+            }
+            if let path = Bundle.main.object(forInfoDictionaryKey: "StudiotoolsPath") as? String {
+                return URL(fileURLWithPath: path)
+            }
+            return URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("studiotools")
+        }
+        set { defaults.set(newValue.path, forKey: "studiotoolsPath") }
+    }
+
+    static var nextShortcut: Shortcut {
+        get { decode("shortcut.next") ?? .defaultNext }
+        set { encode(newValue, "shortcut.next") }
+    }
+
+    static var redoShortcut: Shortcut {
+        get { decode("shortcut.redo") ?? .defaultRedo }
+        set { encode(newValue, "shortcut.redo") }
+    }
+
+    static var videoHeight: VideoHeight {
+        get { VideoHeight(rawValue: defaults.object(forKey: "videoHeight") as? Int ?? 1080) ?? .p1080 }
+        set { defaults.set(newValue.rawValue, forKey: "videoHeight") }
+    }
+
+    static var codec: VideoCodec {
+        get { VideoCodec(rawValue: defaults.string(forKey: "codec") ?? "") ?? .h264 }
+        set { defaults.set(newValue.rawValue, forKey: "codec") }
+    }
+
+    static var frameRate: Int {
+        get { defaults.object(forKey: "frameRate") as? Int ?? 60 }
+        set { defaults.set(newValue, forKey: "frameRate") }
+    }
+
+    static var windowSize: WindowSize? {
+        get { decode("windowSize") }
+        set {
+            if let newValue { encode(newValue, "windowSize") } else { defaults.removeObject(forKey: "windowSize") }
+        }
+    }
+
+    static var playVoice: Bool {
+        get { defaults.bool(forKey: "playVoice") }
+        set { defaults.set(newValue, forKey: "playVoice") }
+    }
+
+    static var lastProjectID: String? {
+        get { defaults.string(forKey: "lastProjectID") }
+        set { defaults.set(newValue, forKey: "lastProjectID") }
+    }
+
+    static var lastScriptID: String? {
+        get { defaults.string(forKey: "lastScriptID") }
+        set { defaults.set(newValue, forKey: "lastScriptID") }
+    }
+
+    /// The bundle ID and title of the last source window.
+    static var lastSource: SourceMemory? {
+        get { decode("lastSource") }
+        set { encode(newValue, "lastSource") }
+    }
+
+    /// The line to open for a script, by script ID.
+    static func line(for script: String) -> Int {
+        defaults.integer(forKey: "line.\(script)")
+    }
+
+    static func setLine(_ line: Int, for script: String) {
+        defaults.set(line, forKey: "line.\(script)")
+    }
+
+    private static func decode<T: Decodable>(_ key: String) -> T? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private static func encode<T: Encodable>(_ value: T, _ key: String) {
+        defaults.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+}
+
+struct SourceMemory: Codable, Equatable {
+    let bundleID: String?
+    let title: String?
+    let displayID: UInt32?
+}
+
+/// Folders of the app. `STUDIORECORDER_SANDBOX=DIR` puts the takes and
+/// their records in DIR and turns uploads off: for checks by agents.
+enum Folders {
+    static let sandbox: URL? = ProcessInfo.processInfo.environment["STUDIORECORDER_SANDBOX"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+
+    static var recordings: URL {
+        if let sandbox { return ensure(sandbox.appendingPathComponent("Recordings", isDirectory: true)) }
+        let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
+        return ensure(movies.appendingPathComponent("Studio Recorder", isDirectory: true))
+    }
+
+    static var support: URL {
+        if let sandbox { return ensure(sandbox.appendingPathComponent("Support", isDirectory: true)) }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return ensure(base.appendingPathComponent("Studio Recorder", isDirectory: true))
+    }
+
+    static var voiceCache: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return ensure(base.appendingPathComponent("Studio Recorder/voice", isDirectory: true))
+    }
+
+    private static func ensure(_ url: URL) -> URL {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}

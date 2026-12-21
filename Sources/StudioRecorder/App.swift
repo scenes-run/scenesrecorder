@@ -1,0 +1,151 @@
+import AppKit
+import SwiftUI
+
+@main
+@MainActor
+enum StudioRecorderApp {
+    static func main() {
+        let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == "--selftest" {
+            _ = NSApplication.shared
+            Task {
+                exit(await SelfTest.run(arguments: Array(arguments.dropFirst())))
+            }
+            RunLoop.main.run()
+        }
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        app.run()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var panel: NSPanel?
+    private var model: AppModel?
+
+    func applicationDidFinishLaunching(_: Notification) {
+        let model = AppModel()
+        self.model = model
+        NSApp.mainMenu = makeMenu()
+
+        let panel = RecorderPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        panel.backgroundColor = NSColor(Theme.stage)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.minSize = NSSize(width: 320, height: 300)
+        panel.delegate = self
+        panel.contentView = NSHostingView(rootView: RootView(model: model))
+        if !panel.setFrameUsingName("StudioRecorderPanel") {
+            if let screen = NSScreen.main?.visibleFrame {
+                panel.setFrameOrigin(NSPoint(x: screen.maxX - 420, y: screen.maxY - 620))
+            }
+        }
+        panel.setFrameAutosaveName("StudioRecorderPanel")
+        panel.makeKeyAndOrderFront(nil)
+        self.panel = panel
+        NSApp.activate()
+    }
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        panel?.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, let session = model.session else { return .terminateNow }
+        Task {
+            await session.end()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    func applicationDidBecomeActive(_: Notification) {
+        model?.refreshPermissions()
+    }
+
+    func windowShouldClose(_: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+
+    private func makeMenu() -> NSMenu {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Studio Recorder", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settings = appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Studio Recorder", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Studio Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowItem.submenu = window
+        main.addItem(windowItem)
+        NSApp.windowsMenu = window
+        return main
+    }
+
+    @objc private func openSettings() {
+        model?.showSettings = true
+        panel?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// The recorder window floats over the recorded app and takes keys without
+/// taking the focus from it.
+final class RecorderPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+struct RootView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Group {
+            if let session = model.session {
+                SessionView(model: model, session: session)
+            } else {
+                SetupView(model: model)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.stage)
+        .ignoresSafeArea()
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $model.showSettings) {
+            SettingsView(model: model)
+        }
+    }
+}

@@ -1,0 +1,382 @@
+import StudioRecorderCore
+import SwiftUI
+
+struct SetupView: View {
+    @Bindable var model: AppModel
+    @State private var pickingSource = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Spacer()
+                TakesButton(model: model)
+                BarButton(symbol: "gearshape", label: "Settings") { model.showSettings = true }
+            }
+            .padding(.leading, 78)
+            .padding(.trailing, 10)
+            .frame(height: 40)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !model.screenRecordingAllowed || !model.accessibilityAllowed {
+                        PermissionRows(model: model)
+                    }
+                    ScriptField(model: model)
+                    FieldRow(label: "Source") {
+                        SourceCard(model: model) { pickingSource = true }
+                            .popover(isPresented: $pickingSource, arrowEdge: .trailing) {
+                                SourcePicker(model: model) { pickingSource = false }
+                            }
+                    }
+                    FrameField(model: model)
+                    if let error = model.startError {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .stageText(11.5, color: Theme.record)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+            .scrollIndicators(.never)
+
+            Button {
+                Task { await model.start() }
+            } label: {
+                HStack(spacing: 7) {
+                    if model.starting { ProgressView().controlSize(.small).tint(Theme.stage) }
+                    Text("Start")
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!model.canStart)
+            .opacity(model.canStart ? 1 : 0.45)
+            .padding(14)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+        .task {
+            async let projects: Void = model.loadProjects()
+            async let sources: Void = model.loadSources()
+            _ = await (projects, sources)
+            // The setup view closes when the session starts: not its task.
+            Task { await model.autostartIfAsked() }
+        }
+    }
+}
+
+// MARK: - Permissions
+
+private struct PermissionRows: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if !model.screenRecordingAllowed {
+                row("Screen Recording", symbol: "rectangle.dashed.badge.record") {
+                    Permissions.requestScreenRecording()
+                }
+            }
+            if !model.accessibilityAllowed {
+                row("Accessibility", symbol: "keyboard") { Permissions.requestAccessibility() }
+            }
+        }
+        .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
+            let before = model.screenRecordingAllowed
+            model.refreshPermissions()
+            if !before, model.screenRecordingAllowed { Task { await model.loadSources() } }
+        }
+    }
+
+    private func row(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Theme.accent).frame(width: 18)
+            Text(title).stageText(12.5, weight: .medium)
+            Spacer()
+            Button("Allow", action: action)
+                .buttonStyle(PrimaryButtonStyle(compact: true))
+                .fixedSize()
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.08)))
+    }
+}
+
+// MARK: - Script
+
+private struct ScriptField: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        FieldRow(label: "Script") {
+            VStack(alignment: .leading, spacing: 6) {
+                projectMenu
+                scriptMenu
+                summary
+            }
+        }
+    }
+
+    @ViewBuilder private var projectMenu: some View {
+        switch model.projects {
+        case .idle, .loading:
+            placeholder("Projects")
+        case .failed(let message):
+            failure(message) { Task { await model.loadProjects() } }
+        case .loaded(let projects):
+            FieldMenu(title: model.project?.title ?? "Project") {
+                let recording = projects.filter { $0.kind == "custom" }
+                let other = projects.filter { $0.kind != "custom" }
+                Section("Custom") { items(recording) }
+                Section("Other") { items(other) }
+            }
+        }
+    }
+
+    private func items(_ projects: [StudioProject]) -> some View {
+        ForEach(projects) { project in
+            Button(project.title) { Task { await model.selectProject(project.id) } }
+        }
+    }
+
+    @ViewBuilder private var scriptMenu: some View {
+        if let local = model.localScript {
+            FieldMenu(title: local.name, detail: "File") { scriptItems }
+        } else {
+            switch model.bundle {
+            case .idle:
+                EmptyView()
+            case .loading:
+                placeholder("Scripts")
+            case .failed(let message):
+                failure(message) {
+                    if let id = model.projectID { Task { await model.selectProject(id) } }
+                }
+            case .loaded(let bundle):
+                if let script = model.script {
+                    FieldMenu(title: script.label, detail: "v\(script.version)", dot: statusColor(script.status)) {
+                        scriptItems
+                    }
+                } else {
+                    FieldMenu(title: bundle.scripts.isEmpty ? "No script" : "Script") { scriptItems }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var scriptItems: some View {
+        ForEach(model.bundle.value?.scripts ?? []) { script in
+            Button("\(script.label) · v\(script.version)") { model.selectScript(script.id) }
+        }
+        Divider()
+        Button("Open File…") { model.openScriptFile() }
+    }
+
+    @ViewBuilder private var summary: some View {
+        let lines = model.lines
+        if !lines.isEmpty {
+            let total = lines.reduce(0) { $0 + $1.plannedS }
+            let voiced = lines.filter(\.timedByVoice).count
+            HStack(spacing: 10) {
+                Label("\(lines.count)", systemImage: "list.bullet")
+                Label(formatClock(total), systemImage: "clock")
+                if voiced > 0 {
+                    Label(voiced == lines.count ? "Voice" : "Voice \(voiced)/\(lines.count)", systemImage: "waveform")
+                }
+            }
+            .labelStyle(CompactLabel())
+            .padding(.leading, 2)
+            .padding(.top, 2)
+        } else if model.bundle.value != nil || model.localScript != nil {
+            Text("No timed lines").stageText(11.5, color: Theme.faint).padding(.leading, 2)
+        }
+    }
+
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "approved": Theme.good
+        case "review": Theme.accent
+        default: Theme.faint
+        }
+    }
+
+    private func placeholder(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.mini).tint(Theme.muted)
+            Text(title).stageText(12.5, color: Theme.faint)
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
+    }
+
+    private func failure(_ message: String, retry: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.record)
+            Text(message).stageText(11.5, color: Theme.muted).lineLimit(2)
+            Spacer()
+            BarButton(symbol: "arrow.clockwise", label: "Retry", action: retry)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 2)
+        .frame(minHeight: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
+    }
+}
+
+private struct CompactLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.font(.system(size: 9.5, weight: .semibold))
+            configuration.title.font(Theme.rounded(11, weight: .medium))
+        }
+        .foregroundStyle(Theme.faint)
+    }
+}
+
+// MARK: - Source
+
+private struct SourceCard: View {
+    @Bindable var model: AppModel
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                Color.black.opacity(0.35)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        if let source = model.source, let image = model.thumbnails[source.id] {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).padding(6)
+                        } else {
+                            Image(systemName: "macwindow").font(.system(size: 22)).foregroundStyle(Theme.faint)
+                        }
+                    }
+                    .clipped()
+                HStack(spacing: 7) {
+                    SourceIcon(source: model.source)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(model.source?.title ?? "Choose a window").stageText(12, weight: .medium).lineLimit(1)
+                        if let subtitle = model.source?.subtitle, !subtitle.isEmpty {
+                            Text(subtitle).stageText(10.5, color: Theme.faint).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Theme.faint)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 38)
+            }
+            .background(hover ? Theme.raisedHover : Theme.raised)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+}
+
+private struct SourceIcon: View {
+    let source: CaptureSource?
+
+    var body: some View {
+        if let icon = source?.icon {
+            Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+        } else {
+            Image(systemName: source?.window == nil && source != nil ? "display" : "macwindow")
+                .font(.system(size: 12)).foregroundStyle(Theme.muted).frame(width: 18, height: 18)
+        }
+    }
+}
+
+private struct SourcePicker: View {
+    @Bindable var model: AppModel
+    let done: () -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 12) {
+                ForEach(model.sources) { source in
+                    Button {
+                        model.choose(source)
+                        done()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.35))
+                                if let image = model.thumbnails[source.id] {
+                                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).padding(4)
+                                }
+                            }
+                            .aspectRatio(16 / 10, contentMode: .fit)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7)
+                                    .strokeBorder(source == model.source ? Theme.accent : .clear, lineWidth: 2))
+                            HStack(spacing: 5) {
+                                SourceIcon(source: source)
+                                Text(source.title).stageText(11, weight: .medium).lineLimit(1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(14)
+        }
+        .frame(width: 520, height: 420)
+        .background(Theme.stage)
+        .task { await model.loadSources() }
+    }
+}
+
+// MARK: - Frame
+
+private struct FrameField: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        FieldRow(label: "Frame") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    FieldMenu(title: model.windowSize?.label ?? "Window as is") {
+                        Button("Window as is") { model.windowSize = nil }
+                        Divider()
+                        ForEach(sizes) { size in
+                            Button(size.label) { model.windowSize = size }
+                        }
+                    }
+                    .disabled(model.source?.window == nil)
+                    FieldMenu(title: model.videoHeight.label) {
+                        ForEach(VideoHeight.allCases) { height in
+                            Button(height.label) { model.videoHeight = height }
+                        }
+                    }
+                    .frame(width: 96)
+                }
+                if let pixels {
+                    Text("\(Int(pixels.width)) × \(Int(pixels.height)) · \(Settings.codec.label) · \(Settings.frameRate) fps")
+                        .font(Theme.rounded(11, weight: .medium))
+                        .foregroundStyle(Theme.faint)
+                        .padding(.leading, 2)
+                }
+            }
+        }
+    }
+
+    private var sizes: [WindowSize] {
+        guard let window = model.source?.window else { return WindowSize.presets }
+        return WindowSizer.fittingSizes(for: window)
+    }
+
+    /// The pixel size of the takes with these choices.
+    private var pixels: CGSize? {
+        guard let source = model.source else { return nil }
+        let points = model.source?.window != nil ? (model.windowSize?.size ?? source.pointSize) : source.pointSize
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        return outputSize(points: points, scale: scale, height: model.videoHeight)
+    }
+}

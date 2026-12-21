@@ -1,0 +1,290 @@
+import AppKit
+import Foundation
+import Observation
+import StudioRecorderCore
+
+/// One recording session: a script, a source, one take per line. Between
+/// lines the session waits on the next line until the shortcut starts it.
+@MainActor
+@Observable
+final class Session {
+    enum Phase: Equatable {
+        /// Waiting on the current line: read it, then start.
+        case ready
+        case starting
+        case recording(since: Date)
+        /// Stopped early: the take runs to the end of the voice, then stops.
+        case closing(since: Date, stopAt: Date)
+        case saving
+        case done
+    }
+
+    let project: StudioProject
+    let scriptID: String?
+    let scriptTitle: String
+    let lines: [LinePlan]
+    let source: CaptureSource
+    private(set) var index: Int
+    private(set) var phase: Phase = .ready
+    private(set) var error: String?
+    var playVoice = Settings.playVoice {
+        didSet { Settings.playVoice = playVoice }
+    }
+
+    private let engine = CaptureEngine()
+    private let voice = VoicePlayer()
+    private let store: TakeStore
+    private var take: Take?
+    private var closeTask: Task<Void, Never>?
+
+    init(
+        project: StudioProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
+        source: CaptureSource, store: TakeStore
+    ) {
+        self.project = project
+        self.scriptID = scriptID
+        self.scriptTitle = scriptTitle
+        self.lines = lines
+        self.source = source
+        self.store = store
+        let stored = scriptID.map(Settings.line(for:)) ?? 0
+        index = min(max(stored, 0), max(lines.count - 1, 0))
+        engine.onStreamStop = { [weak self] reason in
+            self?.streamStopped(reason)
+        }
+    }
+
+    var line: LinePlan? { lines.indices.contains(index) ? lines[index] : nil }
+    var outputSize: CGSize { engine.outputSize }
+
+    var isBusy: Bool {
+        switch phase {
+        case .recording, .closing, .starting, .saving: true
+        case .ready, .done: false
+        }
+    }
+
+    /// The start of the current take, while it records.
+    var takeStart: Date? {
+        switch phase {
+        case .recording(let since), .closing(let since, _): since
+        default: nil
+        }
+    }
+
+    func prepare() async throws {
+        try await engine.prepare(source: source)
+        voice.prefetch(Array(lines[index...].prefix(3)))
+    }
+
+    /// End the session. A take that runs is kept, never dropped.
+    func end() async {
+        closeTask?.cancel()
+        voice.stop()
+        if let take, let since = takeStart, let line {
+            try? await engine.stopTake()
+            let duration = Date().timeIntervalSince(since)
+            store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
+            store.hold(take.id, reason: "Stopped before its end.")
+            self.take = nil
+        }
+        await engine.teardown()
+    }
+
+    // MARK: Actions
+
+    /// The main shortcut: start the take, or end it and wait on the next line.
+    func next() {
+        switch phase {
+        case .ready:
+            Task { await startTake() }
+        case .recording(let since):
+            guard let line else { return }
+            let stopAt = since.addingTimeInterval(line.minimumS)
+            if Date() >= stopAt.addingTimeInterval(-0.05) {
+                Task { await stopTake() }
+            } else {
+                phase = .closing(since: since, stopAt: stopAt)
+                closeTask = Task {
+                    try? await Task.sleep(for: .seconds(stopAt.timeIntervalSinceNow))
+                    guard !Task.isCancelled, case .closing = phase else { return }
+                    await stopTake()
+                }
+            }
+        case .closing, .starting, .saving, .done:
+            break
+        }
+    }
+
+    /// The second shortcut: drop the running take, or go back one line.
+    func redo() {
+        switch phase {
+        case .recording, .closing:
+            Task { await discardTake() }
+        case .ready:
+            move(to: index - 1)
+        case .done:
+            move(to: lines.count - 1)
+        case .starting, .saving:
+            break
+        }
+    }
+
+    /// Wait on another line. Only between takes.
+    func move(to target: Int) {
+        guard !isBusy, !lines.isEmpty else { return }
+        index = min(max(target, 0), lines.count - 1)
+        phase = .ready
+        error = nil
+        remember()
+        voice.prefetch(Array(lines[index...].prefix(3)))
+    }
+
+    func restart() { move(to: 0) }
+
+    // MARK: Takes
+
+    private func startTake() async {
+        guard let line else { return }
+        error = nil
+        phase = .starting
+        let number = store.nextTakeNumber(project: project.id, line: line.code)
+        let stamp = Session.stampFormatter.string(from: Date())
+        let fileName = "\(project.slug)/\(line.code)-t\(String(format: "%02d", number))-\(stamp).mp4"
+        let url = Folders.recordings.appendingPathComponent(fileName)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let take = Take(
+            projectID: project.id, projectSlug: project.slug, scriptRevisionID: scriptID,
+            line: line, takeNumber: number, fileName: fileName)
+        store.add(take)
+        self.take = take
+        do {
+            try await engine.startTake(to: url)
+            phase = .recording(since: Date())
+            if playVoice { voice.play(line) }
+        } catch {
+            store.discard(take.id)
+            self.take = nil
+            phase = .ready
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func stopTake() async {
+        guard let take, let since = takeStart, let line else { return }
+        closeTask?.cancel()
+        phase = .saving
+        voice.stop()
+        do {
+            try await engine.stopTake()
+            let duration = Date().timeIntervalSince(since)
+            store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
+            self.take = nil
+            advance()
+        } catch {
+            // The file may still hold the take: keep it for the upload check.
+            store.finish(take.id, durationS: Date().timeIntervalSince(since), recipe: recipe(
+                for: line, take: take, durationS: Date().timeIntervalSince(since)))
+            self.take = nil
+            phase = .ready
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func discardTake() async {
+        guard let take else { return }
+        closeTask?.cancel()
+        phase = .saving
+        voice.stop()
+        try? await engine.stopTake()
+        store.discard(take.id)
+        self.take = nil
+        phase = .ready
+    }
+
+    private func advance() {
+        if index + 1 >= lines.count {
+            phase = .done
+            if let scriptID { Settings.setLine(0, for: scriptID) }
+            return
+        }
+        index += 1
+        phase = .ready
+        remember()
+        voice.prefetch(Array(lines[index...].prefix(3)))
+    }
+
+    private func remember() {
+        if let scriptID { Settings.setLine(index, for: scriptID) }
+    }
+
+    private func streamStopped(_ reason: String) {
+        // Keep what the file holds; the person decides whether to send it.
+        if let take, let since = takeStart, let line {
+            let duration = Date().timeIntervalSince(since)
+            store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
+            store.hold(take.id, reason: reason)
+        }
+        take = nil
+        closeTask?.cancel()
+        voice.stop()
+        phase = .ready
+        error = reason
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            try? await engine.prepare(source: await CaptureSources.refresh(source))
+        }
+    }
+
+    private func recipe(for line: LinePlan, take: Take, durationS: Double) -> [String: Any] {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        var sourceInfo: [String: Any] = [:]
+        switch source.kind {
+        case .window(let window):
+            sourceInfo = ["kind": "window", "app": source.bundleID ?? "", "title": window.title ?? ""]
+        case .display:
+            sourceInfo = ["kind": "display"]
+        }
+        var plan: [String: Any] = [
+            "line_id": line.code,
+            "line_index": line.index,
+            "line_title": line.title,
+            "take_number": take.takeNumber,
+            "planned_s": rounded(line.plannedS),
+            "minimum_s": rounded(line.minimumS),
+            "recorded_s": rounded(durationS),
+            "timeline_start_s": rounded(line.timelineStartS),
+            "timed_by_voice": line.timedByVoice,
+            "sentences": line.sentences.map {
+                ["text": $0.text, "start_s": rounded($0.startS), "duration_s": rounded($0.durationS)]
+            },
+        ]
+        if let scriptID { plan["script_revision_id"] = scriptID }
+        return [
+            "line": ["timeline_start_s": line.timelineStartS],
+            "recipe": [
+                "schema": "studiorecorder.recipe/v1",
+                "kind": "capture",
+                "provider": "studiorecorder",
+                "tool": ["name": "Studio Recorder", "version": version],
+                "plan": plan,
+                "settings": [
+                    "source": sourceInfo,
+                    "width": Int(engine.outputSize.width),
+                    "height": Int(engine.outputSize.height),
+                    "fps": Settings.frameRate,
+                    "codec": Settings.codec.rawValue,
+                ],
+            ] as [String: Any],
+        ]
+    }
+
+    private func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
+
+    private static let stampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+}
