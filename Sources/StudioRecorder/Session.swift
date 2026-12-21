@@ -35,7 +35,11 @@ final class Session {
     private let voice = VoicePlayer()
     private let store: TakeStore
     private var take: Take?
+    /// The start of the running take; it stays set while the take stops.
+    private var takeSince: Date?
     private var closeTask: Task<Void, Never>?
+    private var operation: Task<Void, Never>?
+    private var ending = false
 
     init(
         project: StudioProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
@@ -50,7 +54,10 @@ final class Session {
         let stored = scriptID.map(Settings.line(for:)) ?? 0
         index = min(max(stored, 0), max(lines.count - 1, 0))
         engine.onStreamStop = { [weak self] reason in
-            self?.streamStopped(reason)
+            self?.takeBroke(reason, restart: true)
+        }
+        engine.onTakeFailure = { [weak self] reason in
+            self?.takeBroke(reason, restart: false)
         }
     }
 
@@ -79,15 +86,11 @@ final class Session {
 
     /// End the session. A take that runs is kept, never dropped.
     func end() async {
+        ending = true
         closeTask?.cancel()
         voice.stop()
-        if let take, let since = takeStart, let line {
-            try? await engine.stopTake()
-            let duration = Date().timeIntervalSince(since)
-            store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
-            store.hold(take.id, reason: "Stopped before its end.")
-            self.take = nil
-        }
+        await operation?.value
+        if take != nil { await stopTake(hold: "Stopped before its end.") }
         await engine.teardown()
     }
 
@@ -95,20 +98,24 @@ final class Session {
 
     /// The main shortcut: start the take, or end it and wait on the next line.
     func next() {
+        guard !ending else { return }
         switch phase {
         case .ready:
-            Task { await startTake() }
+            phase = .starting
+            run { await self.startTake() }
         case .recording(let since):
             guard let line else { return }
             let stopAt = since.addingTimeInterval(line.minimumS)
             if Date() >= stopAt.addingTimeInterval(-0.05) {
-                Task { await stopTake() }
+                phase = .saving
+                run { await self.stopTake() }
             } else {
                 phase = .closing(since: since, stopAt: stopAt)
                 closeTask = Task {
                     try? await Task.sleep(for: .seconds(stopAt.timeIntervalSinceNow))
                     guard !Task.isCancelled, case .closing = phase else { return }
-                    await stopTake()
+                    phase = .saving
+                    run { await self.stopTake() }
                 }
             }
         case .closing, .starting, .saving, .done:
@@ -118,9 +125,12 @@ final class Session {
 
     /// The second shortcut: drop the running take, or go back one line.
     func redo() {
+        guard !ending else { return }
         switch phase {
         case .recording, .closing:
-            Task { await discardTake() }
+            closeTask?.cancel()
+            phase = .saving
+            run { await self.discardTake() }
         case .ready:
             move(to: index - 1)
         case .done:
@@ -132,7 +142,7 @@ final class Session {
 
     /// Wait on another line. Only between takes.
     func move(to target: Int) {
-        guard !isBusy, !lines.isEmpty else { return }
+        guard !isBusy, !ending, !lines.isEmpty else { return }
         index = min(max(target, 0), lines.count - 1)
         phase = .ready
         error = nil
@@ -142,12 +152,23 @@ final class Session {
 
     func restart() { move(to: 0) }
 
+    /// Run one capture operation at a time; `end()` waits for it.
+    private func run(_ work: @escaping @MainActor () async -> Void) {
+        let previous = operation
+        operation = Task {
+            await previous?.value
+            await work()
+        }
+    }
+
     // MARK: Takes
 
     private func startTake() async {
-        guard let line else { return }
+        guard let line, !ending else {
+            phase = .ready
+            return
+        }
         error = nil
-        phase = .starting
         let number = store.nextTakeNumber(project: project.id, line: line.code)
         let stamp = Session.stampFormatter.string(from: Date())
         let fileName = "\(project.slug)/\(line.code)-t\(String(format: "%02d", number))-\(stamp).mp4"
@@ -156,11 +177,13 @@ final class Session {
         let take = Take(
             projectID: project.id, projectSlug: project.slug, scriptRevisionID: scriptID,
             line: line, takeNumber: number, fileName: fileName)
-        store.add(take)
+        store.add(take, recipe: recipe(for: line, take: take, durationS: 0))
         self.take = take
         do {
             try await engine.startTake(to: url)
-            phase = .recording(since: Date())
+            let since = Date()
+            takeSince = since
+            phase = .recording(since: since)
             if playVoice { voice.play(line) }
         } catch {
             store.discard(take.id)
@@ -170,35 +193,39 @@ final class Session {
         }
     }
 
-    private func stopTake() async {
-        guard let take, let since = takeStart, let line else { return }
+    /// Finish the running take and queue it; with HOLD, keep it on disk
+    /// with that reason instead of an upload.
+    private func stopTake(hold: String? = nil) async {
+        guard let take, let line else { return }
         closeTask?.cancel()
-        phase = .saving
         voice.stop()
+        let since = takeSince ?? take.createdAt
+        var failure: String?
         do {
             try await engine.stopTake()
-            let duration = Date().timeIntervalSince(since)
-            store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
-            self.take = nil
-            advance()
         } catch {
-            // The file may still hold the take: keep it for the upload check.
-            store.finish(take.id, durationS: Date().timeIntervalSince(since), recipe: recipe(
-                for: line, take: take, durationS: Date().timeIntervalSince(since)))
-            self.take = nil
+            failure = error.localizedDescription
+        }
+        let duration = Date().timeIntervalSince(since)
+        store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
+        if let reason = hold ?? failure { store.hold(take.id, reason: reason) }
+        self.take = nil
+        takeSince = nil
+        if let failure {
             phase = .ready
-            self.error = error.localizedDescription
+            error = failure
+        } else if hold == nil {
+            advance()
         }
     }
 
     private func discardTake() async {
         guard let take else { return }
-        closeTask?.cancel()
-        phase = .saving
         voice.stop()
         try? await engine.stopTake()
         store.discard(take.id)
         self.take = nil
+        takeSince = nil
         phase = .ready
     }
 
@@ -218,21 +245,24 @@ final class Session {
         if let scriptID { Settings.setLine(index, for: scriptID) }
     }
 
-    private func streamStopped(_ reason: String) {
-        // Keep what the file holds; the person decides whether to send it.
-        if let take, let since = takeStart, let line {
-            let duration = Date().timeIntervalSince(since)
+    /// The take broke (window closed, capture error): keep its file on disk
+    /// for the person, and prepare the capture again.
+    private func takeBroke(_ reason: String, restart: Bool) {
+        if let take, let line {
+            let duration = Date().timeIntervalSince(takeSince ?? take.createdAt)
             store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
             store.hold(take.id, reason: reason)
         }
         take = nil
+        takeSince = nil
         closeTask?.cancel()
         voice.stop()
-        phase = .ready
+        if !ending { phase = .ready }
         error = reason
-        Task {
+        guard restart, !ending else { return }
+        run {
             try? await Task.sleep(for: .milliseconds(300))
-            try? await engine.prepare(source: await CaptureSources.refresh(source))
+            try? await self.engine.prepare(source: await CaptureSources.refresh(self.source))
         }
     }
 

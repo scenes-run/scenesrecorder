@@ -56,34 +56,46 @@ struct Bridge: Sendable {
 
         let (output, errors, status) = try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<(Data, Data, Int32), Error>) in
+            // Each pipe drains on its own queue until EOF; the answer waits
+            // for both, but never long after exit (a child can keep a pipe).
+            let drained = DispatchGroup()
             let outBuffer = DataBuffer()
             let errBuffer = DataBuffer()
-            stdout.fileHandleForReading.readabilityHandler = { handle in outBuffer.append(handle.availableData) }
-            stderr.fileHandleForReading.readabilityHandler = { handle in errBuffer.append(handle.availableData) }
+            for (pipe, buffer) in [(stdout, outBuffer), (stderr, errBuffer)] {
+                drained.enter()
+                DispatchQueue.global().async {
+                    let handle = pipe.fileHandleForReading
+                    while case let data = handle.availableData, !data.isEmpty { buffer.append(data) }
+                    drained.leave()
+                }
+            }
             process.terminationHandler = { process in
-                stdout.fileHandleForReading.readabilityHandler = nil
-                stderr.fileHandleForReading.readabilityHandler = nil
-                outBuffer.append(stdout.fileHandleForReading.readDataToEndOfFile())
-                errBuffer.append(stderr.fileHandleForReading.readDataToEndOfFile())
+                _ = drained.wait(timeout: .now() + 2)
                 continuation.resume(returning: (outBuffer.data, errBuffer.data, process.terminationStatus))
             }
             do {
                 try process.run()
             } catch {
+                process.terminationHandler = nil
                 continuation.resume(throwing: BridgeError(
                     message: error.localizedDescription, status: nil, retryable: false))
                 return
             }
+            let pid = process.processIdentifier
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                if process.isRunning { process.terminate() }
+                guard process.isRunning else { return }
+                process.terminate()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                    if process.isRunning { kill(pid, SIGKILL) }
+                }
             }
         }
 
         let lastLine = String(decoding: output, as: UTF8.self)
-            .split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+            .split(separator: "\n").last.map(String.init) ?? ""
         guard let object = try? JSONSerialization.jsonObject(with: Data(lastLine.utf8)) as? [String: Any] else {
             let detail = String(decoding: errors, as: UTF8.self)
-                .split(whereSeparator: \.isNewline).last.map(String.init) ?? "exit \(status)"
+                .split(separator: "\n").last.map(String.init) ?? "exit \(status)"
             throw BridgeError(message: detail, status: nil, retryable: true)
         }
         if object["ok"] as? Bool == true { return object }

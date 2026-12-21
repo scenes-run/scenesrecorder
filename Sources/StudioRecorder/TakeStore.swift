@@ -43,8 +43,11 @@ final class TakeStore {
 
     // MARK: Changes
 
-    func add(_ take: Take) {
+    /// Record a new take with its provisional recipe, before its file exists.
+    func add(_ take: Take, recipe: [String: Any]) {
         takes.append(take)
+        recipes[take.id] = recipe
+        writeRecipe(take.id, recipe)
         save()
     }
 
@@ -119,7 +122,12 @@ final class TakeStore {
         }
         let job = Folders.support.appendingPathComponent("jobs/\(take.id.uuidString).json")
         do {
-            let recipe = recipes[take.id] ?? readRecipe(take.id) ?? [:]
+            // Without its recipe a take would make another revision body:
+            // Studio refuses a repeat whose body changed.
+            guard let recipe = recipes[take.id] ?? readRecipe(take.id) else {
+                update(take.id) { $0.fail("The take record is missing.", retryable: false) }
+                return
+            }
             try FileManager.default.createDirectory(
                 at: job.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONSerialization.data(withJSONObject: jobBody(take, file: file, recipe: recipe), options: [.sortedKeys])
@@ -173,10 +181,18 @@ final class TakeStore {
     // MARK: Persistence
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let stored = (try? decoder.decode([Take].self, from: data)) ?? []
+        guard let data = try? Data(contentsOf: fileURL),
+              let stored = try? decoder.decode([Take].self, from: data)
+        else {
+            // Keep the records that this build cannot read; never write over them.
+            let aside = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("takes.json.unread-\(Int(Date().timeIntervalSince1970))")
+            try? FileManager.default.moveItem(at: fileURL, to: aside)
+            return
+        }
         takes = recoverTakes(stored) { FileManager.default.fileExists(atPath: self.url(of: $0).path) }
     }
 

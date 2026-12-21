@@ -514,11 +514,11 @@ private struct SessionKeys: View {
         Color.clear
             .focusable()
             .focusEffectDisabled()
-            .onKeyPress(keys: [.space, .return]) { _ in
+            .onKeyPress(keys: [.space, .return], phases: .down) { _ in
                 session.next()
                 return .handled
             }
-            .onKeyPress(keys: [.escape]) { _ in
+            .onKeyPress(keys: [.escape], phases: .down) { _ in
                 guard session.takeStart != nil else { return .ignored }
                 session.redo()
                 return .handled

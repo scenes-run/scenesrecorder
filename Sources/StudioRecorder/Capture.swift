@@ -156,10 +156,13 @@ final class CaptureEngine: NSObject {
     private var recording: SCRecordingOutput?
     private var startWaiter: CheckedContinuation<Void, Error>?
     private var finishWaiter: CheckedContinuation<Void, Error>?
+    private var stopping: Task<Void, Error>?
     private let delegateProxy = DelegateProxy()
     private(set) var outputSize: CGSize = .zero
     /// The stream stopped by itself, for example when the window closed.
     var onStreamStop: ((String) -> Void)?
+    /// The running take failed; its file can be incomplete.
+    var onTakeFailure: ((String) -> Void)?
 
     override init() {
         super.init()
@@ -201,71 +204,108 @@ final class CaptureEngine: NSObject {
     /// Start a take into URL; returns when the first frame is written.
     func startTake(to url: URL) async throws {
         guard let stream else { throw CaptureError.notReady }
+        guard recording == nil else { throw CaptureError.stopped("A take is already running.") }
         let config = SCRecordingOutputConfiguration()
         config.outputURL = url
         config.outputFileType = .mp4
         config.videoCodecType = Settings.codec == .hevc ? .hevc : .h264
         let output = SCRecordingOutput(configuration: config, delegate: delegateProxy)
         recording = output
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            startWaiter = continuation
-            do {
-                try stream.addRecordingOutput(output)
-            } catch {
-                startWaiter = nil
-                recording = nil
-                continuation.resume(throwing: error)
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.resumeStart(output, with: CaptureError.stopped("The capture did not start."))
+        }
+        defer { timeout.cancel() }
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                startWaiter = continuation
+                do {
+                    try stream.addRecordingOutput(output)
+                } catch {
+                    resumeStart(output, with: error)
+                }
             }
+        } catch {
+            try? stream.removeRecordingOutput(output)
+            if recording === output { recording = nil }
+            throw error
         }
     }
 
-    /// Finish the take; returns when the file is complete.
+    /// Finish the take; returns when the file is complete. A second call
+    /// waits for the stop that runs.
     func stopTake() async throws {
-        guard let stream, let recording else { return }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            finishWaiter = continuation
-            do {
-                try stream.removeRecordingOutput(recording)
-            } catch {
-                finishWaiter = nil
-                continuation.resume(throwing: error)
+        if let stopping { return try await stopping.value }
+        guard let stream, let output = recording else { return }
+        let task = Task { @MainActor in
+            defer {
+                self.stopping = nil
+                if self.recording === output { self.recording = nil }
+            }
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                self.finishWaiter = continuation
+                do {
+                    try stream.removeRecordingOutput(output)
+                } catch {
+                    self.finishWaiter = nil
+                    continuation.resume(throwing: error)
+                }
             }
         }
-        self.recording = nil
+        stopping = task
+        try await task.value
     }
 
     var isRecording: Bool { recording != nil }
 
     func teardown() async {
-        if isRecording { try? await stopTake() }
+        if isRecording || stopping != nil { try? await stopTake() }
         if let stream { try? await stream.stopCapture() }
         stream = nil
     }
 
-    fileprivate func didStart() {
-        startWaiter?.resume()
+    private func resumeStart(_ output: SCRecordingOutput, with error: Error?) {
+        guard recording === output, let waiter = startWaiter else { return }
         startWaiter = nil
+        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
     }
 
-    fileprivate func didFinish() {
-        finishWaiter?.resume()
+    fileprivate func didStart(_ output: SCRecordingOutput) {
+        resumeStart(output, with: nil)
+    }
+
+    fileprivate func didFinish(_ output: SCRecordingOutput) {
+        guard recording === output, let waiter = finishWaiter else { return }
         finishWaiter = nil
+        waiter.resume()
     }
 
-    fileprivate func didFail(_ error: Error) {
-        if let startWaiter {
-            startWaiter.resume(throwing: error)
-            self.startWaiter = nil
-        } else if let finishWaiter {
-            finishWaiter.resume(throwing: error)
-            self.finishWaiter = nil
+    fileprivate func didFail(_ output: SCRecordingOutput, _ error: Error) {
+        guard recording === output else { return }
+        if startWaiter != nil {
+            resumeStart(output, with: error)
+        } else if let waiter = finishWaiter {
+            finishWaiter = nil
+            waiter.resume(throwing: error)
+        } else {
+            // The take failed while it recorded.
+            recording = nil
+            onTakeFailure?(error.localizedDescription)
         }
-        recording = nil
     }
 
-    fileprivate func streamStopped(_ error: Error) {
-        stream = nil
-        didFail(error)
+    fileprivate func streamStopped(_ stream: SCStream, _ error: Error) {
+        guard stream === self.stream else { return }
+        self.stream = nil
+        if let output = recording {
+            if startWaiter != nil { resumeStart(output, with: error) }
+            if let waiter = finishWaiter {
+                finishWaiter = nil
+                waiter.resume(throwing: error)
+            }
+            recording = nil
+        }
         onStreamStop?(error.localizedDescription)
     }
 }
@@ -279,19 +319,29 @@ private final class DelegateProxy: NSObject, SCStreamDelegate, SCStreamOutput, S
 
     func stream(_: SCStream, didOutputSampleBuffer _: CMSampleBuffer, of _: SCStreamOutputType) {}
 
-    func stream(_: SCStream, didStopWithError error: Error) {
-        Task { @MainActor in self.owner?.streamStopped(error) }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        let box = Unchecked((stream, error))
+        Task { @MainActor in self.owner?.streamStopped(box.value.0, box.value.1) }
     }
 
-    func recordingOutputDidStartRecording(_: SCRecordingOutput) {
-        Task { @MainActor in self.owner?.didStart() }
+    func recordingOutputDidStartRecording(_ output: SCRecordingOutput) {
+        let box = Unchecked(output)
+        Task { @MainActor in self.owner?.didStart(box.value) }
     }
 
-    func recordingOutputDidFinishRecording(_: SCRecordingOutput) {
-        Task { @MainActor in self.owner?.didFinish() }
+    func recordingOutputDidFinishRecording(_ output: SCRecordingOutput) {
+        let box = Unchecked(output)
+        Task { @MainActor in self.owner?.didFinish(box.value) }
     }
 
-    func recordingOutput(_: SCRecordingOutput, didFailWithError error: Error) {
-        Task { @MainActor in self.owner?.didFail(error) }
+    func recordingOutput(_ output: SCRecordingOutput, didFailWithError error: Error) {
+        let box = Unchecked((output, error))
+        Task { @MainActor in self.owner?.didFail(box.value.0, box.value.1) }
     }
+}
+
+/// Carries a ScreenCaptureKit object to the main actor, which owns it.
+private struct Unchecked<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
 }
