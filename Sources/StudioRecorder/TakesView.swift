@@ -82,9 +82,11 @@ private struct TakeRow: View {
     let store: TakeStore
     @State private var hover = false
 
+    private var progress: UploadProgress? { store.uploadingID == take.id ? store.uploadProgress : nil }
+
     var body: some View {
         HStack(spacing: 9) {
-            TakeStatusIcon(take: take, uploading: store.uploadingID == take.id)
+            TakeStatusIcon(take: take, progress: progress)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(take.lineCode).font(Theme.mono(10.5, weight: .semibold)).foregroundStyle(Theme.text)
@@ -98,10 +100,20 @@ private struct TakeRow: View {
                     }
                     Text(formatSpan(take.durationS)).font(Theme.rounded(10.5, weight: .medium)).foregroundStyle(Theme.faint)
                 }
-                Text(take.lastError.map { $0 } ?? take.lineTitle)
-                    .stageText(10.5, color: take.lastError == nil ? Theme.muted : Theme.record)
-                    .lineLimit(1)
-                    .help(take.lastError ?? take.lineTitle)
+                HStack(spacing: 5) {
+                    Text(take.lastError ?? take.lineTitle)
+                        .stageText(10.5, color: take.lastError == nil ? Theme.muted : Theme.record)
+                        .lineLimit(1)
+                        .help(take.lastError ?? take.lineTitle)
+                    if let progress {
+                        Spacer(minLength: 4)
+                        Text(progress.fraction, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+                            .font(Theme.rounded(10.5, weight: .medium)).monospacedDigit()
+                            .foregroundStyle(Theme.accent)
+                            .fixedSize()
+                            .help("\(progress.sent.formatted(.byteCount(style: .file))) of \(progress.total.formatted(.byteCount(style: .file)))")
+                    }
+                }
             }
             if hover {
                 BarButton(symbol: "magnifyingglass", label: "Show in Finder") {
@@ -121,7 +133,7 @@ private struct TakeRow: View {
 
 struct TakeStatusIcon: View {
     let take: Take
-    var uploading = false
+    var progress: UploadProgress?
 
     var body: some View {
         Group {
@@ -129,7 +141,12 @@ struct TakeStatusIcon: View {
             case .uploaded:
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
             case .uploading:
-                ProgressView().controlSize(.mini).tint(Theme.accent)
+                // Studio stores the file after its last byte: the spinner is back.
+                if let progress, progress.sent < progress.total {
+                    ProgressRing(fraction: progress.fraction)
+                } else {
+                    ProgressView().controlSize(.mini).tint(Theme.accent)
+                }
             case .pending, .recording:
                 Image(systemName: "arrow.up.circle").foregroundStyle(Theme.accent)
             case .failed:
@@ -142,5 +159,22 @@ struct TakeStatusIcon: View {
         }
         .font(.system(size: 13))
         .frame(width: 16, height: 16)
+    }
+}
+
+private struct ProgressRing: View {
+    let fraction: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.accent.opacity(0.22), lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 12, height: 12)
+        .animation(.linear(duration: 0.25), value: fraction)
+        .accessibilityHidden(true)
     }
 }

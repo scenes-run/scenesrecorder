@@ -3,13 +3,15 @@
 The app runs `uv run --quiet --project <studiotools> python recorder_bridge.py
 <command> [options]`. Each command prints one JSON object on stdout and exits
 0 with `{"ok": true, ...}`, or 1 with `{"ok": false, "error", "status",
-"retryable"}`. Logs go to stderr.
+"retryable"}`. Logs go to stderr, and so does the progress of an upload:
+`progress <sent bytes> <total bytes>`.
 """
 
 import argparse
 import contextlib
 import json
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +33,7 @@ RETRYABLE_STATUS = frozenset({408, 429})
 _PROJECT_PAGE = 200
 _REVISION_PAGE = 100
 _MAX_ERROR = 300
+_PROGRESS_INTERVAL_S = 0.25
 
 
 class BridgeError(Exception):
@@ -47,6 +50,21 @@ class BridgeError(Exception):
 def log(message: str) -> None:
     """Write one log line to stderr."""
     print(f"recorder_bridge: {message}", file=sys.stderr, flush=True)
+
+
+def progress_printer() -> Callable[[int, int], None]:
+    """Return a callback that writes upload progress to stderr for the app."""
+    printed_at = float("-inf")
+
+    def report(sent: int, total: int) -> None:
+        nonlocal printed_at
+        now = time.monotonic()
+        if sent < total and now - printed_at < _PROGRESS_INTERVAL_S:
+            return
+        printed_at = now
+        print(f"progress {sent} {total}", file=sys.stderr, flush=True)
+
+    return report
 
 
 def build_client() -> StudioClient:
@@ -203,7 +221,9 @@ def upload(client: StudioClient, job: Job) -> Result:
 
     local_sha = sha256_file(job.file)
     uploaded = client.upload_file(
-        job.file, media_role=media_role_for(job.file.suffix, TAKE_STAGE)
+        job.file,
+        media_role=media_role_for(job.file.suffix, TAKE_STAGE),
+        on_progress=progress_printer(),
     )
     log(f"{'Reused' if uploaded.reused else 'Uploaded'} media {uploaded.media.id}.")
     answer = client.create_revision(

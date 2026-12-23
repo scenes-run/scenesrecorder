@@ -10,6 +10,27 @@ struct BridgeError: Error, LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// The bytes of an upload that are sent.
+struct UploadProgress: Sendable, Equatable {
+    let sent: Int64
+    let total: Int64
+
+    var fraction: Double { total > 0 ? min(Double(sent) / Double(total), 1) : 0 }
+
+    init(sent: Int64, total: Int64) {
+        self.sent = sent
+        self.total = total
+    }
+
+    /// A line `progress <sent> <total>` of the bridge.
+    init?(line: Substring) {
+        let words = line.split(separator: " ")
+        guard words.count == 3, words[0] == "progress", let sent = Int64(words[1]), let total = Int64(words[2])
+        else { return nil }
+        self.init(sent: sent, total: total)
+    }
+}
+
 /// Runs `bridge/recorder_bridge.py` in the studiotools environment
 /// (`uv run --project STUDIOTOOLS python BRIDGE ...`). Each command prints
 /// one JSON object.
@@ -31,7 +52,10 @@ struct Bridge: Sendable {
             .appendingPathComponent("bridge/recorder_bridge.py")
     }
 
-    func run(_ arguments: [String], timeout: TimeInterval = 120) async throws -> [String: Any] {
+    func run(
+        _ arguments: [String], timeout: TimeInterval = 120,
+        onProgress: (@Sendable (UploadProgress) -> Void)? = nil
+    ) async throws -> [String: Any] {
         guard let uv = Bridge.uvExecutable() else {
             throw BridgeError(message: "uv is not installed.", status: nil, retryable: false)
         }
@@ -61,13 +85,30 @@ struct Bridge: Sendable {
             let drained = DispatchGroup()
             let outBuffer = DataBuffer()
             let errBuffer = DataBuffer()
-            for (pipe, buffer) in [(stdout, outBuffer), (stderr, errBuffer)] {
-                drained.enter()
-                DispatchQueue.global().async {
-                    let handle = pipe.fileHandleForReading
-                    while case let data = handle.availableData, !data.isEmpty { buffer.append(data) }
-                    drained.leave()
+            drained.enter()
+            DispatchQueue.global().async {
+                let handle = stdout.fileHandleForReading
+                while case let data = handle.availableData, !data.isEmpty { outBuffer.append(data) }
+                drained.leave()
+            }
+            drained.enter()
+            DispatchQueue.global().async {
+                let handle = stderr.fileHandleForReading
+                var rest = Data()
+                while case let data = handle.availableData, !data.isEmpty {
+                    rest.append(data)
+                    while let end = rest.firstIndex(of: UInt8(ascii: "\n")) {
+                        let line = rest[rest.startIndex...end]
+                        if let progress = UploadProgress(line: String(decoding: line.dropLast(), as: UTF8.self)[...]) {
+                            onProgress?(progress)
+                        } else {
+                            errBuffer.append(Data(line))
+                        }
+                        rest = Data(rest[(end + 1)...])
+                    }
                 }
+                errBuffer.append(rest)
+                drained.leave()
             }
             process.terminationHandler = { process in
                 _ = drained.wait(timeout: .now() + 2)

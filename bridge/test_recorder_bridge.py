@@ -1,6 +1,7 @@
 """Tests of the Studio Recorder bridge with a fake Studio client."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -109,7 +110,11 @@ class FakeStudio:
         self.shots.append(row)
         return {"shot": row}
 
-    def upload_file(self, path: Path, *, media_role: str) -> UploadResult:
+    def upload_file(
+        self, path: Path, *, media_role: str, on_progress: Callable[[int, int], None]
+    ) -> UploadResult:
+        on_progress(1, 2)
+        on_progress(2, 2)
         self.media_roles.append(media_role)
         self.sha = sha256_file(path)
         return UploadResult(_media("m1", self.sha), reused=len(self.media_roles) > 1)
@@ -222,8 +227,10 @@ def test_upload_adds_missing_stage_and_shot(
     job: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = FakeStudio(stages=["brief", "script", "edit", "release"])
-    code, out = _run(["upload", "--job", str(job)], fake, capsys)
-    assert code == 0
+    assert bridge.main(["upload", "--job", str(job)], make_client=lambda: fake) == 0  # type: ignore[arg-type, return-value]
+    printed = capsys.readouterr()
+    out = json.loads(printed.out)
+    assert "progress 2 2" in printed.err.splitlines()
     assert fake.stage_updates == [["brief", "script", "shots", "edit", "release"]]
     assert [s.code for s in fake.shot_upserts] == ["B1-L3"]
     assert fake.media_roles == ["video"]

@@ -10,6 +10,8 @@ import StudioRecorderCore
 final class TakeStore {
     private(set) var takes: [Take] = []
     private(set) var uploadingID: UUID?
+    /// Nil before the first byte goes to Studio.
+    private(set) var uploadProgress: UploadProgress?
     private let fileURL = Folders.support.appendingPathComponent("takes.json")
     private let keepUploadedDays = 7.0
     private var timer: Timer?
@@ -106,11 +108,16 @@ final class TakeStore {
         guard Folders.sandbox == nil, !working, let take = takes.first(where: { $0.isDue(at: Date()) }) else { return }
         working = true
         uploadingID = take.id
-        update(take.id) { $0.status = .uploading }
+        uploadProgress = nil
+        update(take.id) {
+            $0.status = .uploading
+            $0.lastError = nil
+        }
         Task {
             await upload(take)
             working = false
             uploadingID = nil
+            uploadProgress = nil
             pump()
         }
     }
@@ -140,7 +147,12 @@ final class TakeStore {
             // Time for a connection of 0.5 MB/s, and for Studio to store the file.
             let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             let answer = try await Bridge.current().run(
-                ["upload", "--job", job.path], timeout: 1800 + Double(bytes) / 500_000)
+                ["upload", "--job", job.path], timeout: 1800 + Double(bytes) / 500_000
+            ) { progress in
+                Task { @MainActor in
+                    if self.uploadingID == take.id { self.uploadProgress = progress }
+                }
+            }
             update(take.id) {
                 $0.status = .uploaded
                 $0.uploadedAt = Date()
