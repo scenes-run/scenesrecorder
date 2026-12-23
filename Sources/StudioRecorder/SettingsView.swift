@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Bindable var model: AppModel
     @State private var next = Settings.nextShortcut
     @State private var redo = Settings.redoShortcut
+    @State private var microphone = Settings.microphoneShortcut
     @State private var codec = Settings.codec
     @State private var frameRate = Settings.frameRate
     @State private var studiotools = Settings.studiotoolsURL.path
@@ -19,6 +20,7 @@ struct SettingsView: View {
                 VStack(spacing: 6) {
                     shortcutRow("Record, stop and next", $next) { Settings.nextShortcut = $0 }
                     shortcutRow("Redo, previous line", $redo) { Settings.redoShortcut = $0 }
+                    shortcutRow("Microphone", $microphone) { Settings.microphoneShortcut = $0 }
                     if HotkeyCenter.shared.needsAccessibility {
                         HStack {
                             Label("fn needs Accessibility", systemImage: "exclamationmark.triangle.fill")
@@ -28,6 +30,11 @@ struct SettingsView: View {
                                 .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
                         }
                     }
+                }
+            }
+            FieldRow(label: "Microphone") {
+                FieldMenu(title: model.microphone.device?.name ?? "No microphone") {
+                    MicrophoneDevices(model: model)
                 }
             }
             FieldRow(label: "Video") {

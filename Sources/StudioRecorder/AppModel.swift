@@ -17,6 +17,7 @@ final class AppModel {
     }
 
     let store = TakeStore()
+    let microphone = Microphone()
 
     var projects: Load<[StudioProject]> = .idle
     var bundle: Load<ProjectBundle> = .idle
@@ -47,10 +48,11 @@ final class AppModel {
 
     init() {
         HotkeyCenter.shared.handler = { [weak self] action in
-            guard let session = self?.session else { return }
+            guard let self else { return }
             switch action {
-            case .next: session.next()
-            case .redo: session.redo()
+            case .next: session?.next()
+            case .redo: session?.redo()
+            case .microphone: toggleMicrophone()
             }
         }
         HotkeyCenter.shared.reload()
@@ -148,6 +150,7 @@ final class AppModel {
         let hadAccessibility = accessibilityAllowed
         screenRecordingAllowed = Permissions.screenRecording
         accessibilityAllowed = Permissions.accessibility
+        microphone.refresh()
         if accessibilityAllowed != hadAccessibility { HotkeyCenter.shared.reload() }
     }
 
@@ -231,6 +234,23 @@ final class AppModel {
         StudioRecorderCore.lineStates(lines: lines, shots: bundle.value?.shots ?? [])
     }
 
+    // MARK: Microphone
+
+    /// Not during a take: its file has the tracks that it started with.
+    func toggleMicrophone() {
+        guard session?.isBusy != true else { return }
+        Task {
+            await microphone.toggle()
+            session?.applyMicrophone()
+        }
+    }
+
+    func chooseMicrophone(_ id: String?) {
+        guard session?.isBusy != true else { return }
+        microphone.choose(id)
+        session?.applyMicrophone()
+    }
+
     // MARK: Session
 
     var canStart: Bool {
@@ -246,7 +266,8 @@ final class AppModel {
         let title = localScript?.name ?? script?.label ?? "Script"
         let session = Session(
             project: project, scriptID: localScript == nil ? scriptID : nil, scriptTitle: title,
-            lines: lines, shotStates: lineStates, shotsReadAt: bundle.value?.readAt, source: source, store: store)
+            lines: lines, shotStates: lineStates, shotsReadAt: bundle.value?.readAt, source: source, store: store,
+            microphone: microphone)
         do {
             try await session.prepare()
             self.session = session

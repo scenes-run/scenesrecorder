@@ -28,7 +28,7 @@ struct SessionView: View {
                     .padding(.bottom, 12)
                 }
                 .scrollIndicators(.never)
-                ActionBar(session: session)
+                ActionBar(model: model, session: session)
             }
         }
         .background(SessionKeys(model: model, session: session, scale: $scale))
@@ -504,12 +504,25 @@ private struct UpcomingLines: View {
 // MARK: - Actions
 
 private struct ActionBar: View {
+    let model: AppModel
     let session: Session
 
     var body: some View {
+        // A take keeps its tracks: the microphone key does nothing then.
+        ViewThatFits(in: .horizontal) {
+            if session.takeStart == nil { controls(microphoneKeys: true) }
+            controls(microphoneKeys: false)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Theme.stage)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    private func controls(microphoneKeys: Bool) -> some View {
         let next = Settings.nextShortcut
         let redo = Settings.redoShortcut
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             Button { session.redo() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: session.takeStart == nil ? "chevron.left" : "arrow.counterclockwise")
@@ -521,10 +534,13 @@ private struct ActionBar: View {
             .help(session.takeStart == nil ? "Previous line" : "Redo this take")
             .disabled(session.phase == .starting || session.phase == .saving || (session.takeStart == nil && session.index == 0))
 
+            MicrophoneButton(model: model, showsKeys: microphoneKeys)
+                .disabled(session.isBusy)
+
             Button { session.next() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: primarySymbol).font(.system(size: 11, weight: .bold))
-                    Text(primaryLabel)
+                    Text(primaryLabel).lineLimit(1)
                     Spacer(minLength: 0)
                     Keycaps(shortcut: next, tint: session.takeStart == nil ? Theme.stage.opacity(0.7) : Theme.record)
                 }
@@ -533,10 +549,6 @@ private struct ActionBar: View {
                                             filled: session.takeStart == nil))
             .disabled(session.phase == .starting || session.phase == .saving || session.phase.isClosing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Theme.stage)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     private var primaryLabel: String {
@@ -544,7 +556,7 @@ private struct ActionBar: View {
         case .ready: "Record"
         case .starting: "Starting"
         case .recording: "Stop and next"
-        case .closing: "Stops at end of voice"
+        case .closing: "Stops after voice"
         case .saving: "Saving"
         case .done: "Done"
         }

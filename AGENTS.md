@@ -16,6 +16,8 @@ uploads it to Studio. Read `README.md` first.
 - Keep the script parser equal to the Studio prompter parser
   (`../studio/web/src/prompter/recordingScript.ts`). Port each change there to
   `Sources/StudioRecorderCore/RecordingScript.swift` with its tests.
+- The system sound is always the first audio track of a take, and the
+  microphone the second: Studio plays and measures only the first one.
 - Talk to Studio only through `bridge/recorder_bridge.py` and the
   studiotools client. Each bridge command prints one JSON object.
 
@@ -32,6 +34,7 @@ uploads it to Studio. Read `README.md` first.
   of a window on one stream and checks the files. It plays a short system
   sound to check the audio track. Run it from a terminal that has Screen
   Recording access.
+- Add `--mic` to record the microphone too, and check its track.
 - `.build/release/StudioRecorder --selftest --resize NAME WIDTHxHEIGHT`
   resizes a window with the app code. Put the window back after the check.
 - `STUDIORECORDER_SANDBOX=DIR` keeps the takes and their records in DIR and

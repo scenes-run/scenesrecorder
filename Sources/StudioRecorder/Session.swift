@@ -31,7 +31,8 @@ final class Session {
     private(set) var sourceProblem: String?
     private var watchTask: Task<Void, Never>?
 
-    private let engine = CaptureEngine()
+    private let engine: CaptureEngine
+    private let microphone: Microphone
     private let store: TakeStore
     private var take: Take?
     /// The start of the running take; it stays set while the take stops.
@@ -54,7 +55,8 @@ final class Session {
 
     init(
         project: StudioProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
-        shotStates: [LineState], shotsReadAt: Date?, source: CaptureSource, store: TakeStore
+        shotStates: [LineState], shotsReadAt: Date?, source: CaptureSource, store: TakeStore,
+        microphone: Microphone
     ) {
         self.project = project
         self.scriptID = scriptID
@@ -64,6 +66,8 @@ final class Session {
         self.shotsReadAt = shotsReadAt
         self.source = source
         self.store = store
+        self.microphone = microphone
+        engine = CaptureEngine(microphone: microphone)
         let stored = min(max(scriptID.map(Settings.line(for:)) ?? 0, 0), max(lines.count - 1, 0))
         index = stored
         if skipCovered, let line, state(of: line).isCovered {
@@ -131,6 +135,22 @@ final class Session {
                 try? await self.engine.prepare(source: self.source)
             }
             WindowSizer.raise(self.source.window)
+            self.phase = .ready
+        }
+    }
+
+    /// Read the microphone that is chosen now, or none. A take that runs
+    /// keeps its tracks; the next one gets the change.
+    func applyMicrophone() {
+        guard phase == .ready, !ending else { return }
+        phase = .starting
+        run {
+            do {
+                try await self.engine.reframe(source: self.source)
+                self.error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
             self.phase = .ready
         }
     }
@@ -256,6 +276,11 @@ final class Session {
                 return
             }
         }
+        if microphone.isOn, microphone.active == nil {
+            phase = .ready
+            error = "No microphone is connected."
+            return
+        }
         let number = store.nextTakeNumber(project: project.id, line: line.code)
         let stamp = Session.stampFormatter.string(from: Date())
         let fileName = "\(project.slug)/\(line.code)-t\(String(format: "%02d", number))-\(stamp).mp4"
@@ -285,6 +310,7 @@ final class Session {
     private func stopTake(hold: String? = nil) async {
         guard let take, let line else { return }
         closeTask?.cancel()
+        let expectsVoice = engine.takeMicrophone != nil
         let since = takeSince ?? take.createdAt
         var failure: String?
         do {
@@ -293,7 +319,8 @@ final class Session {
             failure = error.localizedDescription
         }
         let duration = Date().timeIntervalSince(since)
-        store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
+        let lostVoice = expectsVoice && engine.takeMicrophone == nil
+        store.finish(take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil, recipe: recipe(for: line, take: take, durationS: duration))
         if let reason = hold ?? failure { store.hold(take.id, reason: reason) }
         self.take = nil
         takeSince = nil
@@ -302,6 +329,7 @@ final class Session {
             error = failure
         } else if hold == nil {
             advance()
+            if lostVoice { error = "\(line.code) has no sound from the microphone." }
         }
     }
 
@@ -335,7 +363,7 @@ final class Session {
     private func takeBroke(_ reason: String, restart: Bool) {
         if let take, let line {
             let duration = Date().timeIntervalSince(takeSince ?? take.createdAt)
-            store.finish(take.id, durationS: duration, recipe: recipe(for: line, take: take, durationS: duration))
+            store.finish(take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil, recipe: recipe(for: line, take: take, durationS: duration))
             store.hold(take.id, reason: reason)
         }
         take = nil
@@ -374,6 +402,11 @@ final class Session {
             },
         ]
         if let scriptID { plan["script_revision_id"] = scriptID }
+        // The audio tracks in file order: `track` is N in ffmpeg `0:a:N`.
+        var audio: [[String: Any]] = [["track": 0, "source": "system"]]
+        if let voice = engine.takeMicrophone {
+            audio.append(["track": 1, "source": "microphone", "device": voice.name])
+        }
         return [
             "line": ["timeline_start_s": line.timelineStartS],
             "recipe": [
@@ -388,6 +421,7 @@ final class Session {
                     "height": Int(engine.outputSize.height),
                     "fps": Settings.frameRate,
                     "codec": Settings.codec.rawValue,
+                    "audio": audio,
                     "area": engine.region.map { region -> [String: Any] in
                         var area: [String: Any] = ["display": Int(region.displayID)]
                         if let rect = region.rect {

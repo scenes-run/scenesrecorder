@@ -3,7 +3,7 @@ import AVFoundation
 
 /// `StudioRecorder --selftest [app name]`: records two short takes of one
 /// window on one stream and checks the files. Run it from a terminal that
-/// has Screen Recording access.
+/// has Screen Recording access. `--mic` also records the microphone.
 @MainActor
 enum SelfTest {
     static func run(arguments: [String]) async -> Int32 {
@@ -19,7 +19,15 @@ enum SelfTest {
                 return 1
             }
             print("source: \(source.title) \(source.subtitle) \(source.pointSize)")
-            let engine = CaptureEngine()
+            let microphone = Microphone()
+            let wantsVoice = arguments.contains("--mic")
+            if microphone.isOn != wantsVoice { await microphone.toggle() }
+            guard microphone.isOn == wantsVoice, !wantsVoice || microphone.active != nil else {
+                print("FAIL no microphone access")
+                return 1
+            }
+            if let voice = microphone.active { print("microphone: \(voice.name)") }
+            let engine = CaptureEngine(microphone: microphone)
             try await engine.prepare(source: source)
             print("output: \(engine.outputSize)")
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studiorecorder-selftest")
@@ -44,10 +52,16 @@ enum SelfTest {
                 let codec = try await track?.load(.formatDescriptions).first.map {
                     CMFormatDescriptionGetMediaSubType($0)
                 }
-                let audio = try await asset.loadTracks(withMediaType: .audio).count
-                print("  audio tracks: \(audio)")
+                let audio = try await asset.loadTracks(withMediaType: .audio)
+                var soundOK = audio.count == (wantsVoice ? 2 : 1)
+                for (index, track) in audio.enumerated() {
+                    let (range, enabled) = try await track.load(.timeRange, .isEnabled)
+                    // Players must play the system sound only.
+                    soundOK = soundOK && enabled == (index == 0) && abs(range.end.seconds - duration) < 0.15
+                    print(String(format: "  audio %d: %.2f-%.2f s, enabled %d", index, range.start.seconds, range.end.seconds, enabled ? 1 : 0))
+                }
                 let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-                let ok = duration > 1.5 && size == engine.outputSize
+                let ok = duration > 1.5 && size == engine.outputSize && soundOK
                 failed = failed || !ok
                 print(String(format: "take %d: %@ start %.0f ms, %.2f s, %@, codec %@, %d KB",
                              take, ok ? "OK" : "FAIL", latency * 1000, duration, "\(size)",

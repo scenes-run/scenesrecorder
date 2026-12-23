@@ -56,9 +56,10 @@ final class TakeStore {
     }
 
     /// The file of TAKE is complete: queue it for upload.
-    func finish(_ id: UUID, durationS: Double, recipe: [String: Any]) {
+    func finish(_ id: UUID, durationS: Double, hasVoice: Bool, recipe: [String: Any]) {
         update(id) {
             $0.durationS = durationS
+            $0.hasVoice = hasVoice
             $0.status = .pending
         }
         recipes[id] = recipe

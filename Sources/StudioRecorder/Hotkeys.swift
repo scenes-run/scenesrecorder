@@ -16,6 +16,9 @@ struct Shortcut: Codable, Equatable, Hashable {
         keyCode: UInt16(kVK_ANSI_Grave), fn: true, control: false, option: false, shift: false, command: false)
     static let defaultRedo = Shortcut(
         keyCode: UInt16(kVK_ANSI_Grave), fn: true, control: false, option: false, shift: true, command: false)
+    /// fn + the key above: Tab, next to the record key.
+    static let defaultMicrophone = Shortcut(
+        keyCode: UInt16(kVK_Tab), fn: true, control: false, option: false, shift: false, command: false)
 
     init(keyCode: UInt16, fn: Bool, control: Bool, option: Bool, shift: Bool, command: Bool) {
         self.keyCode = keyCode
@@ -110,7 +113,7 @@ struct Shortcut: Codable, Equatable, Hashable {
     }
 }
 
-enum HotkeyAction: Sendable { case next, redo }
+enum HotkeyAction: Sendable { case next, redo, microphone }
 
 /// Global shortcuts. With Accessibility access, an event tap sees `fn` and
 /// takes the key from other apps. Without it, Carbon hot keys work for
@@ -134,7 +137,8 @@ final class HotkeyCenter {
     /// Install the shortcuts of the settings again.
     func reload() {
         uninstall()
-        shortcuts = [(Settings.nextShortcut, .next), (Settings.redoShortcut, .redo)]
+        shortcuts = [(Settings.nextShortcut, .next), (Settings.redoShortcut, .redo),
+                     (Settings.microphoneShortcut, .microphone)]
         needsAccessibility = false
         if AXIsProcessTrusted(), installTap() {
             active = true

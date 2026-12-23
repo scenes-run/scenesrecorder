@@ -30,6 +30,8 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
     public let fileName: String
     public let createdAt: Date
     public var durationS: Double
+    /// The file has a microphone track; nil in the records of older builds.
+    public var hasVoice: Bool?
     public let minimumS: Double
     public let plannedS: Double
     public var status: Status

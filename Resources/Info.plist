@@ -32,6 +32,8 @@
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Studio Recorder records the window that you choose.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Studio Recorder records your voice on its own track when you turn on the microphone.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Studio Recorder resizes the window that you record.</string>
 	<key>StudiotoolsPath</key>

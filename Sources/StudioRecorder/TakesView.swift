@@ -92,6 +92,10 @@ private struct TakeRow: View {
                         Text("take \(take.takeNumber)").stageText(10.5, color: Theme.faint)
                     }
                     Spacer(minLength: 4)
+                    if take.hasVoice == true {
+                        Image(systemName: "mic.fill").font(.system(size: 9)).foregroundStyle(Theme.faint)
+                            .accessibilityLabel("Microphone")
+                    }
                     Text(formatSpan(take.durationS)).font(Theme.rounded(10.5, weight: .medium)).foregroundStyle(Theme.faint)
                 }
                 Text(take.lastError.map { $0 } ?? take.lineTitle)

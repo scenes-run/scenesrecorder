@@ -179,50 +179,64 @@ enum CaptureError: LocalizedError {
     }
 }
 
-/// One stream for the whole session; each take adds a recording output to
-/// it, so a take starts at once.
+/// One stream for the whole session; each take writes the samples of the
+/// stream from its start to its end, so a take starts at once.
 @MainActor
 final class CaptureEngine: NSObject {
     private var stream: SCStream?
-    private var recording: SCRecordingOutput?
-    private var startWaiter: CheckedContinuation<Void, Error>?
-    private var finishWaiter: CheckedContinuation<Void, Error>?
+    private var writer: TakeWriter?
     private var stopping: Task<Void, Error>?
     private(set) var region: CaptureRegion?
-    private let delegateProxy = DelegateProxy()
+    private let samples = StreamSamples()
+    private let microphone: Microphone
+    /// The microphone that the stream reads.
+    private var streamMicrophone: Microphone.Device?
+    /// The microphone of the running or last take; nil without its sound.
+    private(set) var takeMicrophone: Microphone.Device?
     private(set) var outputSize: CGSize = .zero
     /// The stream stopped by itself, for example when the window closed.
     var onStreamStop: ((String) -> Void)?
     /// The running take failed; its file can be incomplete.
     var onTakeFailure: ((String) -> Void)?
 
-    override init() {
+    init(microphone: Microphone) {
+        self.microphone = microphone
         super.init()
-        delegateProxy.owner = self
+        samples.owner = self
     }
-
-    var isPrepared: Bool { stream != nil }
 
     func prepare(source: CaptureSource) async throws {
         await teardown()
         let region = try await CaptureSources.region(for: source)
-        let stream = SCStream(filter: region.filter, configuration: makeConfiguration(region), delegate: delegateProxy)
-        // A stream needs sample outputs to run; their samples are dropped.
-        try stream.addStreamOutput(delegateProxy, type: .screen, sampleHandlerQueue: DelegateProxy.queue)
-        try stream.addStreamOutput(delegateProxy, type: .audio, sampleHandlerQueue: DelegateProxy.queue)
+        let voice = microphone.active
+        samples.forgetFrame()
+        let stream = SCStream(
+            filter: region.filter, configuration: makeConfiguration(region, microphone: voice), delegate: samples)
+        try stream.addStreamOutput(samples, type: .screen, sampleHandlerQueue: StreamSamples.queue)
+        try stream.addStreamOutput(samples, type: .audio, sampleHandlerQueue: StreamSamples.queue)
+        if voice != nil {
+            try stream.addStreamOutput(samples, type: .microphone, sampleHandlerQueue: StreamSamples.queue)
+        }
         try await stream.startCapture()
         self.stream = stream
         self.region = region
+        streamMicrophone = voice
+        microphone.level = voice == nil ? nil : 0
     }
 
-    /// Follow the window before a take: a new area or a new display.
+    /// Follow the window and the microphone before a take. Another display
+    /// or microphone needs a new stream.
     func reframe(source: CaptureSource) async throws {
-        guard let stream, let region, !isRecording else { return }
+        guard !isRecording else { return }
+        guard let stream, let region, microphone.active == streamMicrophone else {
+            return try await prepare(source: source)
+        }
         let fresh = try await CaptureSources.region(for: source)
         if fresh.displayID != region.displayID {
             try await prepare(source: source)
         } else if fresh.rect != region.rect || size(of: fresh) != outputSize {
-            try await stream.updateConfiguration(makeConfiguration(fresh))
+            try await stream.updateConfiguration(makeConfiguration(fresh, microphone: streamMicrophone))
+            samples.forgetFrame()
             self.region = fresh
         }
     }
@@ -232,7 +246,7 @@ final class CaptureEngine: NSObject {
             points: region.pointSize, scale: CGFloat(region.filter.pointPixelScale), height: Settings.videoHeight)
     }
 
-    private func makeConfiguration(_ region: CaptureRegion) -> SCStreamConfiguration {
+    private func makeConfiguration(_ region: CaptureRegion, microphone: Microphone.Device?) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
         let size = size(of: region)
         if let rect = region.rect { config.sourceRect = rect }
@@ -243,12 +257,14 @@ final class CaptureEngine: NSObject {
         config.captureResolution = .best
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(Settings.frameRate))
         config.showsCursor = true
-        config.queueDepth = 6
+        config.queueDepth = 8
         // System audio goes into the take; this app plays nothing.
         config.capturesAudio = true
         config.excludesCurrentProcessAudio = true
         config.sampleRate = 48_000
         config.channelCount = 2
+        config.captureMicrophone = microphone != nil
+        config.microphoneCaptureDeviceID = microphone?.id
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         outputSize = size
@@ -257,32 +273,24 @@ final class CaptureEngine: NSObject {
 
     /// Start a take into URL; returns when the first frame is written.
     func startTake(to url: URL) async throws {
-        guard let stream else { throw CaptureError.notReady }
-        guard recording == nil else { throw CaptureError.stopped("A take is already running.") }
-        let config = SCRecordingOutputConfiguration()
-        config.outputURL = url
-        config.outputFileType = .mp4
-        config.videoCodecType = Settings.codec == .hevc ? .hevc : .h264
-        let output = SCRecordingOutput(configuration: config, delegate: delegateProxy)
-        recording = output
-        let timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            self?.resumeStart(output, with: CaptureError.stopped("The capture did not start."))
-        }
-        defer { timeout.cancel() }
-        do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                startWaiter = continuation
-                do {
-                    try stream.addRecordingOutput(output)
-                } catch {
-                    resumeStart(output, with: error)
-                }
+        guard stream != nil else { throw CaptureError.notReady }
+        guard writer == nil else { throw CaptureError.stopped("A take is already running.") }
+        let writer = try TakeWriter(
+            url: url, size: outputSize, codec: Settings.codec, frameRate: Settings.frameRate,
+            microphone: streamMicrophone != nil, queue: StreamSamples.queue)
+        writer.onFailure = { [weak self, weak writer] error in
+            Task { @MainActor in
+                guard let self, let writer else { return }
+                self.takeFailed(writer, error)
             }
+        }
+        self.writer = writer
+        takeMicrophone = streamMicrophone
+        do {
+            try await samples.start(writer, size: outputSize)
         } catch {
-            try? stream.removeRecordingOutput(output)
-            if recording === output { recording = nil }
+            samples.detach(writer)
+            if self.writer === writer { self.writer = nil }
             throw error
         }
     }
@@ -291,107 +299,114 @@ final class CaptureEngine: NSObject {
     /// waits for the stop that runs.
     func stopTake() async throws {
         if let stopping { return try await stopping.value }
-        guard let stream, let output = recording else { return }
+        guard let writer else { return }
         let task = Task { @MainActor in
             defer {
+                self.samples.detach(writer)
                 self.stopping = nil
-                if self.recording === output { self.recording = nil }
+                if self.writer === writer { self.writer = nil }
             }
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                self.finishWaiter = continuation
-                do {
-                    try stream.removeRecordingOutput(output)
-                } catch {
-                    self.finishWaiter = nil
-                    continuation.resume(throwing: error)
-                }
-            }
+            let hasMicrophone = try await writer.finish()
+            if !hasMicrophone { self.takeMicrophone = nil }
         }
         stopping = task
         try await task.value
     }
 
-    var isRecording: Bool { recording != nil }
+    var isRecording: Bool { writer != nil }
 
     func teardown() async {
         if isRecording || stopping != nil { try? await stopTake() }
-        if let stream { try? await stream.stopCapture() }
+        let old = stream
         stream = nil
         region = nil
+        streamMicrophone = nil
+        if let old { try? await old.stopCapture() }
+        microphone.level = nil
     }
 
-    private func resumeStart(_ output: SCRecordingOutput, with error: Error?) {
-        guard recording === output, let waiter = startWaiter else { return }
-        startWaiter = nil
-        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+    private func takeFailed(_ failed: TakeWriter, _ error: Error) {
+        guard writer === failed, stopping == nil else { return }
+        samples.detach(failed)
+        writer = nil
+        onTakeFailure?(error.localizedDescription)
     }
 
-    fileprivate func didStart(_ output: SCRecordingOutput) {
-        resumeStart(output, with: nil)
+    fileprivate func microphoneLevel(_ value: Double) {
+        guard streamMicrophone != nil else { return }
+        // Up at once, down slowly, like a level meter.
+        microphone.level = max(value, (microphone.level ?? 0) * 0.8)
     }
 
-    fileprivate func didFinish(_ output: SCRecordingOutput) {
-        guard recording === output, let waiter = finishWaiter else { return }
-        finishWaiter = nil
-        waiter.resume()
-    }
-
-    fileprivate func didFail(_ output: SCRecordingOutput, _ error: Error) {
-        guard recording === output else { return }
-        if startWaiter != nil {
-            resumeStart(output, with: error)
-        } else if let waiter = finishWaiter {
-            finishWaiter = nil
-            waiter.resume(throwing: error)
-        } else {
-            // The take failed while it recorded.
-            recording = nil
-            onTakeFailure?(error.localizedDescription)
+    fileprivate func streamStopped(_ stopped: SCStream, _ error: Error) {
+        guard stopped === stream else { return }
+        stream = nil
+        streamMicrophone = nil
+        microphone.level = nil
+        writer?.abort(error)
+        Task {
+            // Close the file first, so that the part before the stop plays.
+            try? await stopTake()
+            onStreamStop?(error.localizedDescription)
         }
-    }
-
-    fileprivate func streamStopped(_ stream: SCStream, _ error: Error) {
-        guard stream === self.stream else { return }
-        self.stream = nil
-        if let output = recording {
-            if startWaiter != nil { resumeStart(output, with: error) }
-            if let waiter = finishWaiter {
-                finishWaiter = nil
-                waiter.resume(throwing: error)
-            }
-            recording = nil
-        }
-        onStreamStop?(error.localizedDescription)
     }
 }
 
-/// The ScreenCaptureKit delegates, which run on other queues.
-private final class DelegateProxy: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOutputDelegate,
-    @unchecked Sendable
-{
+/// The samples of the stream and its delegate calls. Its state belongs to
+/// `queue`.
+private final class StreamSamples: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sendable {
     static let queue = DispatchQueue(label: "studiorecorder.frames", qos: .userInitiated)
     weak var owner: CaptureEngine?
+    private var writer: TakeWriter?
+    private var meter = LevelMeter()
+    /// The picture on screen now: the stream sends a frame only on a change.
+    private var frame: CVPixelBuffer?
 
-    func stream(_: SCStream, didOutputSampleBuffer _: CMSampleBuffer, of _: SCStreamOutputType) {}
+    func start(_ writer: TakeWriter, size: CGSize) async throws {
+        Self.queue.sync { self.writer = writer }
+        try await writer.start { [self] in
+            guard let frame, CVPixelBufferGetWidth(frame) == Int(size.width),
+                  CVPixelBufferGetHeight(frame) == Int(size.height)
+            else { return nil }
+            return frame
+        }
+    }
+
+    func detach(_ writer: TakeWriter) {
+        Self.queue.sync { if self.writer === writer { self.writer = nil } }
+    }
+
+    /// The recorded area changed: the last frame shows the old one.
+    func forgetFrame() {
+        Self.queue.sync { frame = nil }
+    }
+
+    func stream(_: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard sample.isValid else { return }
+        switch type {
+        case .screen:
+            guard let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+                let status = info.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
+                let buffer = sample.imageBuffer
+            else { return }
+            frame = buffer
+            writer?.append(buffer, at: sample.presentationTimeStamp)
+        case .audio:
+            writer?.append(systemSound: sample)
+        case .microphone:
+            writer?.append(microphone: sample)
+            if let level = meter.add(sample) {
+                Task { @MainActor in self.owner?.microphoneLevel(level) }
+            }
+        @unknown default:
+            break
+        }
+    }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         let box = Unchecked((stream, error))
         Task { @MainActor in self.owner?.streamStopped(box.value.0, box.value.1) }
-    }
-
-    func recordingOutputDidStartRecording(_ output: SCRecordingOutput) {
-        let box = Unchecked(output)
-        Task { @MainActor in self.owner?.didStart(box.value) }
-    }
-
-    func recordingOutputDidFinishRecording(_ output: SCRecordingOutput) {
-        let box = Unchecked(output)
-        Task { @MainActor in self.owner?.didFinish(box.value) }
-    }
-
-    func recordingOutput(_ output: SCRecordingOutput, didFailWithError error: Error) {
-        let box = Unchecked((output, error))
-        Task { @MainActor in self.owner?.didFail(box.value.0, box.value.1) }
     }
 }
 

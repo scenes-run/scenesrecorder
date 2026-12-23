@@ -43,17 +43,20 @@ struct SetupView: View {
             }
             .scrollIndicators(.never)
 
-            Button {
-                Task { await model.start() }
-            } label: {
-                HStack(spacing: 7) {
-                    if model.starting { ProgressView().controlSize(.small).tint(Theme.stage) }
-                    Text("Start")
+            HStack(spacing: 8) {
+                MicrophoneButton(model: model)
+                Button {
+                    Task { await model.start() }
+                } label: {
+                    HStack(spacing: 7) {
+                        if model.starting { ProgressView().controlSize(.small).tint(Theme.stage) }
+                        Text("Start")
+                    }
                 }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!model.canStart)
+                .opacity(model.canStart ? 1 : 0.45)
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(!model.canStart)
-            .opacity(model.canStart ? 1 : 0.45)
             .padding(14)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
@@ -343,6 +346,86 @@ struct SourcePicker: View {
     }
 }
 
+// MARK: - Microphone
+
+/// The input devices as menu items.
+struct MicrophoneDevices: View {
+    let model: AppModel
+
+    var body: some View {
+        let microphone = model.microphone
+        item("System Input", id: nil)
+        Divider()
+        ForEach(microphone.devices) { item($0.name, id: $0.id) }
+    }
+
+    private func item(_ name: String, id: String?) -> some View {
+        Toggle(name, isOn: Binding(
+            get: { model.microphone.chosenID == id },
+            set: { _ in model.chooseMicrophone(id) }))
+    }
+}
+
+/// Turns the microphone on and off. While a session listens to it, the icon
+/// fills with the level of the voice.
+struct MicrophoneButton: View {
+    let model: AppModel
+    var showsKeys = true
+
+    var body: some View {
+        let microphone = model.microphone
+        Button { model.toggleMicrophone() } label: {
+            HStack(spacing: 6) {
+                icon(on: microphone.isOn, level: microphone.level ?? 1)
+                if showsKeys {
+                    Keycaps(shortcut: Settings.microphoneShortcut, tint: microphone.isOn ? Theme.accent : Theme.faint)
+                }
+            }
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(microphone.isOn ? Theme.accent.opacity(0.12) : Theme.raised))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SteadyButtonStyle())
+        .contextMenu { MicrophoneDevices(model: model) }
+        .help(microphone.isOn ? "Microphone on · \(microphone.device?.name ?? "None")" : "Microphone off")
+        .accessibilityLabel("Microphone")
+        .accessibilityValue(microphone.isOn ? "On" : "Off")
+    }
+
+    private func icon(on: Bool, level: Double) -> some View {
+        Image(systemName: on ? "mic.fill" : "mic.slash.fill")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(on ? Theme.accent.opacity(0.45) : Theme.faint)
+            .overlay {
+                if on {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .mask(alignment: .bottom) {
+                            GeometryReader { geometry in
+                                Rectangle()
+                                    .frame(height: geometry.size.height * level)
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                            }
+                        }
+                        .animation(.linear(duration: 0.06), value: level)
+                }
+            }
+            .frame(width: 16)
+    }
+}
+
+/// Keeps its colours when disabled: the level still shows during a take.
+private struct SteadyButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
 // MARK: - Frame
 
 /// The window size (live, resized at once) and the video height.
@@ -380,7 +463,7 @@ struct FrameField: View {
                         .stageText(11, color: Theme.record)
                         .padding(.leading, 2)
                 } else if let pixels {
-                    Text(verbatim: "\(Int(pixels.width)) × \(Int(pixels.height)) · \(Settings.codec.label) · \(Settings.frameRate) fps · Sound")
+                    Text(verbatim: "\(Int(pixels.width)) × \(Int(pixels.height)) · \(Settings.codec.label) · \(Settings.frameRate) fps · Sound\(model.microphone.isOn ? " + Mic" : "")")
                         .font(Theme.rounded(11, weight: .medium))
                         .foregroundStyle(Theme.faint)
                         .padding(.leading, 2)

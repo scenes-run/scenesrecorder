@@ -65,10 +65,33 @@ front at the start of the session and of each take, and follows a new
 window position or size before each take. When the window is hidden, or
 another window covers it, a red line tells it, and a take does not start.
 
+### Microphone
+
+The microphone button (or `fn` `⇥`) turns the recording of your voice on and
+off, in setup and between takes. Its icon fills with the level of your voice
+during a session. A right click, or Settings, selects the input device. The
+first time, macOS asks for the permission.
+
+The voice goes into the same MP4 file as a second audio track, on the same
+clock as the picture:
+
+| Track | Sound | Format |
+| --- | --- | --- |
+| `0:a:0` | System | AAC stereo |
+| `0:a:1` | Microphone, only when it is on | AAC mono |
+
+The microphone track is off by default in the file, so players and Studio
+play only the system sound. The recipe lists the tracks in `settings.audio`.
+To get the voice, with its times equal to the times of the take:
+
+```bash
+ffmpeg -i take.mp4 -map 0:a:1 voice.wav
+```
+
 ### Takes and uploads
 
 - Each take is an MP4 file (H.264, or HEVC in Settings, up to 60 fps, AAC
-  stereo sound) in `~/Movies/Studio Recorder/<project>/`.
+  sound) in `~/Movies/Studio Recorder/<project>/`.
 - `~/Library/Application Support/Studio Recorder/takes.json` keeps the state
   of each take. The upload queue sends one take at a time and tries again
   after a failure (10 s, then up to 10 min).
@@ -85,8 +108,8 @@ another window covers it, a red line tells it, and a take does not start.
 
 The revision recipe (`studiorecorder.recipe/v1`, kind `capture`) records the
 line, the planned and recorded durations, the sentence times, the timeline
-start, the script revision, and the capture settings. Agents use it to place
-the voice-over on the takes.
+start, the script revision, the capture settings, and the audio tracks.
+Agents use it to place the voice-over on the takes.
 
 ## Install
 
@@ -99,9 +122,9 @@ scripts/build-app.sh --install   # builds, signs, copies to /Applications, opens
 ```
 
 On first use, allow **Screen Recording** and **Accessibility** (for the `fn`
-shortcut and the window size). The build signs with a stable identity, so
-macOS keeps both permissions after a rebuild. Without Accessibility, set a
-shortcut without `fn` in Settings.
+shortcut and the window size), and **Microphone** when you turn it on. The
+build signs with a stable identity, so macOS keeps the permissions after a
+rebuild. Without Accessibility, set a shortcut without `fn` in Settings.
 
 ## Development
 

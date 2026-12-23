@@ -73,6 +73,23 @@ enum Settings {
         set { encode(newValue, "shortcut.redo") }
     }
 
+    static var microphoneShortcut: Shortcut {
+        get { decode("shortcut.microphone") ?? .defaultMicrophone }
+        set { encode(newValue, "shortcut.microphone") }
+    }
+
+    /// Record the microphone as a second audio track.
+    static var microphone: Bool {
+        get { defaults.bool(forKey: "microphone") }
+        set { defaults.set(newValue, forKey: "microphone") }
+    }
+
+    /// The ID of the chosen input device; nil follows the system input.
+    static var microphoneDevice: String? {
+        get { defaults.string(forKey: "microphoneDevice") }
+        set { defaults.set(newValue, forKey: "microphoneDevice") }
+    }
+
     static var videoHeight: VideoHeight {
         get { VideoHeight(rawValue: defaults.object(forKey: "videoHeight") as? Int ?? 1080) ?? .p1080 }
         set { defaults.set(newValue.rawValue, forKey: "videoHeight") }
