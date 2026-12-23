@@ -72,6 +72,11 @@ off, in setup and between takes. Its icon fills with the level of your voice
 during a session. A right click, or Settings, selects the input device. The
 first time, macOS asks for the permission.
 
+A Bluetooth headset plays all sound in call quality while its microphone is
+open. So **Automatic** uses the input of the system, but replaces a Bluetooth
+one with the built-in microphone, a camera, or another wired input. Select the
+headset in the menu to record with it.
+
 The voice goes into the same MP4 file as a second audio track, on the same
 clock as the picture:
 
@@ -104,6 +109,7 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
   existing shot. It adds the `shots` stage when the project has none.
 - A take that stopped before its end (quit, closed window) stays on disk with
   a warning in the takes list. It goes to Studio only when you push **Retry**.
+- Studio takes files of up to 5 GiB: about 18 minutes at 4K, 60 fps, H.264.
 - A file stays on disk for 7 days after Studio holds it.
 
 The revision recipe (`studiorecorder.recipe/v1`, kind `capture`) records the

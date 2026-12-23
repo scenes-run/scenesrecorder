@@ -354,7 +354,7 @@ struct MicrophoneDevices: View {
 
     var body: some View {
         let microphone = model.microphone
-        item("System Input", id: nil)
+        item("Automatic", id: nil)
         Divider()
         ForEach(microphone.devices) { item($0.name, id: $0.id) }
     }

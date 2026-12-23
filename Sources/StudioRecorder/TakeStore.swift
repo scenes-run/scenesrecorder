@@ -137,7 +137,10 @@ final class TakeStore {
                 at: job.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONSerialization.data(withJSONObject: jobBody(take, file: file, recipe: recipe), options: [.sortedKeys])
                 .write(to: job, options: .atomic)
-            let answer = try await Bridge.current().run(["upload", "--job", job.path], timeout: 1800)
+            // Time for a connection of 0.5 MB/s, and for Studio to store the file.
+            let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let answer = try await Bridge.current().run(
+                ["upload", "--job", job.path], timeout: 1800 + Double(bytes) / 500_000)
             update(take.id) {
                 $0.status = .uploaded
                 $0.uploadedAt = Date()

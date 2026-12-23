@@ -1,6 +1,8 @@
 import AVFoundation
 import AppKit
+import CoreAudio
 import Observation
+import StudioRecorderCore
 
 /// The microphone of the takes: off, or one input device.
 @MainActor
@@ -13,7 +15,7 @@ final class Microphone {
 
     private(set) var isOn = Settings.microphone && Microphone.allowed
     private(set) var devices: [Device] = []
-    /// The chosen device; nil follows the system input.
+    /// The chosen device; nil selects one, see `automaticInput`.
     private(set) var chosenID = Settings.microphoneDevice
     /// The level now, 0 to 1; nil while no capture reads the microphone.
     var level: Double?
@@ -25,22 +27,43 @@ final class Microphone {
     /// The device to record now; nil when off or without any device.
     var active: Device? { isOn ? device : nil }
 
-    /// The chosen device, else the system input when it is not connected.
+    /// The chosen device, else the automatic one when it is not connected.
     var device: Device? {
         if let chosenID, let device = AVCaptureDevice(uniqueID: chosenID), device.isConnected {
             return Device(id: device.uniqueID, name: device.localizedName)
         }
-        return Microphone.systemInput
+        return Microphone.automatic
     }
 
-    static var systemInput: Device? {
-        AVCaptureDevice.default(for: .audio).map { Device(id: $0.uniqueID, name: $0.localizedName) }
+    static var automatic: Device? {
+        let cameras = Set(AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video, position: .unspecified
+        ).devices.map(\.localizedName))
+        let input = automaticInput(
+            system: AVCaptureDevice.default(for: .audio).map { audioInput($0, cameras: cameras) },
+            inputs: connected.map { audioInput($0, cameras: cameras) })
+        return input.map { Device(id: $0.id, name: $0.name) }
+    }
+
+    private static var connected: [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
+        ).devices
+    }
+
+    private static func audioInput(_ device: AVCaptureDevice, cameras: Set<String>) -> AudioInput {
+        let connection: AudioInput.Connection = switch UInt32(bitPattern: device.transportType) {
+        case kAudioDeviceTransportTypeBuiltIn: .builtIn
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: .bluetooth
+        case kAudioDeviceTransportTypeUSB, kAudioDeviceTransportTypeThunderbolt, kAudioDeviceTransportTypePCI:
+            cameras.contains(device.localizedName) ? .camera : .wired
+        default: .other
+        }
+        return AudioInput(id: device.uniqueID, name: device.localizedName, connection: connection)
     }
 
     func refresh() {
-        devices = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
-        ).devices.map { Device(id: $0.uniqueID, name: $0.localizedName) }
+        devices = Microphone.connected.map { Device(id: $0.uniqueID, name: $0.localizedName) }
         if isOn, !Microphone.allowed { isOn = false }
     }
 
