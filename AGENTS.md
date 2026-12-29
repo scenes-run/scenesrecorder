@@ -21,9 +21,10 @@ uploads it to Studio. Read `README.md` first.
 - An installed app updates only to a release with the same bundle ID and
   Developer ID team, and with `ScenesRecorder.dmg` as its disk image. Do not
   change these: the installed apps could not update again.
-- Since macOS 27.3, Accessibility has two levels. The shortcuts need "Override
-  System Protections" (all apps). `AXIsProcessTrusted` is also true for "Choose
-  Apps", where only the resize of the chosen apps works: use `Permission`.
+- Ask for the least access, and only when an action needs it. Never ask for
+  "Override System Protections" (access to all apps and data). The shortcuts are
+  Carbon hot keys, which need no permission. Only the resize of a window needs
+  Accessibility, for that app alone: use `Permission.resize`.
 - The app is ScenesRecorder. Keep the wire names `studiorecorder.recipe/v1`,
   `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged:
   existing takes use them.

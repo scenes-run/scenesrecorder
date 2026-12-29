@@ -12,17 +12,18 @@ enum Previews {
     static func run(folder: URL) async -> Int32 {
         guard Folders.sandbox != nil else { return fail("Set SCENESRECORDER_SANDBOX.") }
         UserDefaults.standard.setVolatileDomain(
-            ["skipsAccessibility": true, "microphone": false], forName: UserDefaults.argumentDomain)
+            ["microphone": false], forName: UserDefaults.argumentDomain)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let model = AppModel()
             model.showDemo(projects: Demo.projects)
             model.screenRecordingAllowed = true
 
+            let app = TargetApp(name: "TextEdit", bundleID: "com.apple.TextEdit")
             let guides: [(String, Permission, PermissionGuide.Grant)] = [
                 ("screen", .screenRecording, .none), ("screen-reopen", .screenRecording, .afterReopen),
-                ("accessibility", .accessibility, .none), ("accessibility-some-apps", .accessibility, .someApps),
-                ("accessibility-given", .accessibility, .full), ("microphone", .microphone, .none),
+                ("resize", .resize(app), .none), ("resize-other-apps", .resize(app), .otherApps),
+                ("resize-given", .resize(app), .full), ("microphone", .microphone, .none),
             ]
             for (name, permission, grant) in guides {
                 let window = PreviewWindow(PermissionGuide(model: model, permission: permission, preview: grant))

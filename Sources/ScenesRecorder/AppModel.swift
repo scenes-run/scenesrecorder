@@ -46,13 +46,12 @@ final class AppModel {
     }
 
     var screenRecordingAllowed = Permission.screenRecording.isAllowed
-    var accessibilityAllowed = Permission.accessibility.isAllowed
     /// A permission that an action of the person needs.
     private var neededPermission: Permission?
     /// The permission that the person just gave: its steps show until Continue.
     private var givenPermission: Permission?
-    private var skipsAccessibility = Settings.skipsAccessibility
-        || ProcessInfo.processInfo.environment["SCENESRECORDER_AUTOSTART"] != nil
+    /// The size to set when the person gives access to the window.
+    private var neededSize: WindowSize?
     var session: Session?
     var startError: String?
     var starting = false
@@ -292,8 +291,7 @@ final class AppModel {
     var pendingPermission: Permission? {
         if let givenPermission { return givenPermission }
         if !screenRecordingAllowed { return .screenRecording }
-        if let neededPermission { return neededPermission }
-        return accessibilityAllowed || skipsAccessibility ? nil : .accessibility
+        return neededPermission
     }
 
     /// Show the steps for PERMISSION. A session keeps its view, so there the
@@ -303,23 +301,20 @@ final class AppModel {
         if session == nil { neededPermission = permission } else { permission.request() }
     }
 
-    func finishPermission() { givenPermission = nil }
+    func finishPermission() {
+        givenPermission = nil
+        if let size = neededSize { resizeSource(to: size) }
+    }
 
     func skipPendingPermission() {
-        if pendingPermission == .accessibility {
-            skipsAccessibility = true
-            Settings.skipsAccessibility = true
-        }
         neededPermission = nil
+        neededSize = nil
     }
 
     func refreshPermissions() {
         let shown = account?.canUpload == true && session == nil ? pendingPermission : nil
-        let hadAccessibility = accessibilityAllowed
         screenRecordingAllowed = Permission.screenRecording.isAllowed
-        accessibilityAllowed = Permission.accessibility.isAllowed
         microphone.refresh()
-        if accessibilityAllowed != hadAccessibility { HotkeyCenter.shared.reload() }
         if let permission = neededPermission, permission.isAllowed {
             neededPermission = nil
             if permission == .microphone, !microphone.isOn { toggleMicrophone() }
@@ -384,7 +379,14 @@ final class AppModel {
     func resizeSource(to size: WindowSize) {
         guard let window = source?.window else { return }
         frameError = nil
-        guard Permission.canControl(window.owningApplication?.bundleIdentifier) else { return need(.accessibility) }
+        neededSize = nil
+        if let app = window.owningApplication, !app.bundleIdentifier.isEmpty {
+            let target = TargetApp(name: app.applicationName, bundleID: app.bundleIdentifier)
+            guard Permission.resize(target).isAllowed else {
+                neededSize = size
+                return need(.resize(target))
+            }
+        }
         do {
             try WindowSizer.resize(window, to: size.size)
         } catch {
@@ -449,7 +451,6 @@ final class AppModel {
         do {
             try await session.prepare()
             self.session = session
-            HotkeyCenter.shared.reload()
         } catch {
             startError = error.localizedDescription
         }

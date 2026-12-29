@@ -20,15 +20,6 @@ struct SettingsView: View {
                     shortcutRow("Record, stop and next", $next) { Settings.nextShortcut = $0 }
                     shortcutRow("Redo, previous line", $redo) { Settings.redoShortcut = $0 }
                     shortcutRow("Microphone", $microphone) { Settings.microphoneShortcut = $0 }
-                    if HotkeyCenter.shared.needsAccessibility {
-                        HStack {
-                            Label("fn needs Accessibility", systemImage: "exclamationmark.triangle.fill")
-                                .stageText(11.5, color: Theme.accent)
-                            Spacer()
-                            Button("Allow") { model.need(.accessibility) }
-                                .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
-                        }
-                    }
                 }
             }
             FieldRow(label: "Microphone") {

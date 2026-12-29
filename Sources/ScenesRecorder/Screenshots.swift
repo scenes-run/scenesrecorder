@@ -14,7 +14,7 @@ enum Screenshots {
         guard Folders.sandbox != nil else { return fail("Set SCENESRECORDER_SANDBOX.") }
         // The same pictures on each Mac: these win over the saved settings.
         UserDefaults.standard.setVolatileDomain([
-            "skipsAccessibility": true, "skipCovered": true, "microphone": false, "textScale": 1.0,
+            "skipCovered": true, "microphone": false, "textScale": 1.0,
             "videoHeight": 1080, "frameRate": 60, "codec": "h264", "line.demo": 0,
         ], forName: UserDefaults.argumentDomain)
         do {

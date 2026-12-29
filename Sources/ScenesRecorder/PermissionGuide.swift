@@ -11,8 +11,8 @@ struct PermissionGuide: View {
     /// What macOS gave to the app.
     enum Grant {
         case none
-        /// Accessibility for some apps only.
-        case someApps
+        /// Access to other apps, but not to this one.
+        case otherApps
         /// The running app cannot use the grant.
         case afterReopen
         case full
@@ -60,20 +60,15 @@ struct PermissionGuide: View {
             case .screenRecording:
                 reason("macwindow", "Record the window that you choose")
                 reason("speaker.wave.2.fill", "Record the system sound")
-            case .accessibility:
-                reason("keyboard", "Start and stop takes from any app") {
-                    Keycaps(shortcut: Settings.nextShortcut)
-                }
-                reason("arrow.up.left.and.arrow.down.right", "Set the size of the recorded window")
+            case .resize(let app):
+                reason("macwindow", "Set the size of \(app.name) windows")
             case .microphone:
                 reason("waveform", "Record your voice on its own track")
             }
         }
     }
 
-    private func reason(
-        _ symbol: String, _ text: String, @ViewBuilder detail: () -> some View = { EmptyView() }
-    ) -> some View {
+    private func reason(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
@@ -81,7 +76,6 @@ struct PermissionGuide: View {
                 .frame(width: 18)
                 .accessibilityHidden(true)
             Text(text).stageText(13, color: Theme.muted)
-            detail()
         }
     }
 
@@ -91,37 +85,30 @@ struct PermissionGuide: View {
         VStack(spacing: 0) {
             step(1) { Text("Open **System Settings**") }
             divider
-            if permission == .accessibility, Permission.hasAppChoice {
-                if grant == .someApps {
+            if case .resize(let app) = permission, Permission.hasAppChoice {
+                if grant == .otherApps {
                     step(2) {
                         Text("Click")
                         Image(systemName: "info.circle").foregroundStyle(Theme.muted)
                         Text("next to")
-                        appName
+                        recorder
                     }
                     divider
-                    step(3) {
-                        Text("Turn on **Control Your Entire Mac and All Apps**")
-                        Spacer(minLength: 4)
-                        SettingsSwitch(isOn: false)
-                    }
+                    step(3) { add(app.name, app.icon) }
                 } else {
-                    step(2) {
-                        Text("Click")
-                        SettingsButton { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
-                        Text("then")
-                        appName
-                    }
+                    step(2) { add("ScenesRecorder", NSApp.applicationIconImage) }
                     divider
                     step(3) {
                         Text("Click")
-                        SettingsButton { Text("Override System Protections") }
+                        SettingsButton { Text("Choose Apps") }
                     }
+                    divider
+                    step(4) { add(app.name, app.icon) }
                 }
             } else {
                 step(2) {
                     Text("Turn on")
-                    appName
+                    recorder
                     Spacer(minLength: 4)
                     SettingsSwitch(isOn: grant.isGiven)
                 }
@@ -140,14 +127,26 @@ struct PermissionGuide: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.raised))
     }
 
-    private var appName: some View {
+    /// The + button of a list, and the app to choose there.
+    @ViewBuilder private func add(_ name: String, _ icon: NSImage?) -> some View {
+        Text("Click")
+        SettingsButton { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
+        Text("then")
+        appName(name, icon)
+    }
+
+    private var recorder: some View { appName("ScenesRecorder", NSApp.applicationIconImage) }
+
+    private func appName(_ name: String, _ icon: NSImage?) -> some View {
         HStack(spacing: 4) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 22, height: 22)
-                .overlay(RoundedRectangle(cornerRadius: 4.5).strokeBorder(Theme.line, lineWidth: 1).padding(2))
-                .accessibilityHidden(true)
-            Text("**ScenesRecorder**")
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 22, height: 22)
+                    .overlay(RoundedRectangle(cornerRadius: 4.5).strokeBorder(Theme.line, lineWidth: 1).padding(2))
+                    .accessibilityHidden(true)
+            }
+            Text(name).fontWeight(.bold).lineLimit(1)
         }
     }
 
@@ -221,11 +220,10 @@ struct PermissionGuide: View {
     }
 
     private func currentGrant() async -> Grant {
-        if permission.isAllowed {
-            return permission == .accessibility && !HotkeyCenter.shared.seesKeys ? .afterReopen : .full
-        }
-        if permission != .microphone, await PermissionCheck.allowedAfterReopen(permission) { return .afterReopen }
-        return permission == .accessibility && AXIsProcessTrusted() ? .someApps : .none
+        if permission.isAllowed { return .full }
+        if await PermissionCheck.allowedAfterReopen(permission) { return .afterReopen }
+        if case .resize = permission, AXIsProcessTrusted() { return .otherApps }
+        return .none
     }
 }
 
@@ -275,7 +273,7 @@ private extension Permission {
     var name: String {
         switch self {
         case .screenRecording: "Screen Recording"
-        case .accessibility: "Accessibility"
+        case .resize: "Window Resizing"
         case .microphone: "Microphone"
         }
     }
@@ -283,7 +281,7 @@ private extension Permission {
     var symbol: String {
         switch self {
         case .screenRecording: "rectangle.dashed.badge.record"
-        case .accessibility: "accessibility"
+        case .resize: "arrow.up.left.and.arrow.down.right"
         case .microphone: "mic.fill"
         }
     }

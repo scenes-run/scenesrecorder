@@ -19,12 +19,11 @@ its shot in [Scenes.run](https://app.scenes.run) for review.
    select **Approve**. The app can read projects and scripts, and add and edit
    production work. It cannot approve, delete or publish. You need the Writer
    role in the workspace.
-3. Follow the steps in the app to allow **Screen Recording** (necessary) and
-   **Accessibility** (for shortcuts with `fn` and window size changes). On
-   macOS 27.3 or later, select **Override System Protections** for Accessibility.
-   To use the app without Accessibility, select **Not Now** and set a shortcut
-   without `fn` in Settings. macOS asks for microphone access when you turn the
-   microphone on.
+3. Follow the steps in the app to allow **Screen Recording**. macOS asks for
+   microphone access when you turn the microphone on. The shortcuts need no
+   permission. When you set the size of a window, macOS asks you to allow the
+   control of that app. On macOS 27.3 or later, select **Choose Apps** there:
+   the recorder does not need **Override System Protections**.
 
 The app uses OAuth with PKCE. It keeps the connection in the macOS login
 keychain. To switch workspaces, go to setup, select the workspace name, and

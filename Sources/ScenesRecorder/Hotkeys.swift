@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import Carbon.HIToolbox
 
 /// A key with its modifiers. `fn` is a modifier here, like on the keyboard.
@@ -37,15 +36,6 @@ struct Shortcut: Codable, Equatable, Hashable {
             shift: flags.contains(.shift), command: flags.contains(.command))
     }
 
-    func matches(_ flags: CGEventFlags, keyCode: UInt16) -> Bool {
-        keyCode == self.keyCode
-            && flags.contains(.maskSecondaryFn) == fn
-            && flags.contains(.maskControl) == control
-            && flags.contains(.maskAlternate) == option
-            && flags.contains(.maskShift) == shift
-            && flags.contains(.maskCommand) == command
-    }
-
     /// Keys whose events always carry the fn flag (arrows, F keys, ...).
     static let fnKeys: Set<UInt16> = [
         UInt16(kVK_LeftArrow), UInt16(kVK_RightArrow), UInt16(kVK_UpArrow), UInt16(kVK_DownArrow),
@@ -55,11 +45,9 @@ struct Shortcut: Codable, Equatable, Hashable {
         UInt16(kVK_F7), UInt16(kVK_F8), UInt16(kVK_F9), UInt16(kVK_F10), UInt16(kVK_F11), UInt16(kVK_F12),
     ]
 
-    /// Event taps see fn on these keys without the fn key held.
-    var tapFlagsIgnoreFn: Bool { Shortcut.fnKeys.contains(keyCode) }
-
     var carbonModifiers: UInt32 {
         var value: UInt32 = 0
+        if fn { value |= UInt32(kEventKeyModifierFnMask) }
         if control { value |= UInt32(controlKey) }
         if option { value |= UInt32(optionKey) }
         if shift { value |= UInt32(shiftKey) }
@@ -115,138 +103,57 @@ struct Shortcut: Codable, Equatable, Hashable {
 
 enum HotkeyAction: Sendable { case next, redo, microphone }
 
-/// Global shortcuts. With Accessibility access, an event tap sees `fn` and
-/// takes the key from other apps. Without it, Carbon hot keys work for
-/// shortcuts without `fn`.
+/// Global shortcuts, as Carbon hot keys: macOS takes the keys from the other
+/// apps and gives them to this one. They need no permission, also with `fn`.
+/// Do not use an event tap: it needs access to all data of the person.
 @MainActor
 final class HotkeyCenter {
     static let shared = HotkeyCenter()
 
     var handler: ((HotkeyAction) -> Void)?
-    private(set) var active = false
-    /// A shortcut needs Accessibility access that the app does not have.
-    private(set) var needsAccessibility = false
 
-    /// The event tap gets the keys. After a new grant, macOS can keep them from
-    /// the running app until it opens again.
-    var seesKeys: Bool {
-        tap != nil && (!Permission.hasAppChoice || CGPreflightListenEventAccess())
-    }
-
-    private var tap: CFMachPort?
-    private var tapSource: CFRunLoopSource?
-    private var carbonRefs: [EventHotKeyRef] = []
-    private var carbonHandler: EventHandlerRef?
-    fileprivate var shortcuts: [(Shortcut, HotkeyAction)] = []
+    private var hotkeys: [EventHotKeyRef] = []
+    private var eventHandler: EventHandlerRef?
+    private var actions: [HotkeyAction] = []
     private var paused = false
 
     /// Install the shortcuts of the settings again.
     func reload() {
-        uninstall()
-        shortcuts = [(Settings.nextShortcut, .next), (Settings.redoShortcut, .redo),
-                     (Settings.microphoneShortcut, .microphone)]
-        needsAccessibility = false
-        if Permission.accessibility.isAllowed, installTap() {
-            active = true
-            return
-        }
-        needsAccessibility = shortcuts.contains { $0.0.fn }
-        installCarbon()
-        active = !carbonRefs.isEmpty
-    }
-
-    /// No shortcut fires while the user records a new one.
-    func setPaused(_ value: Bool) { paused = value }
-
-    fileprivate func fire(_ action: HotkeyAction) {
+        hotkeys.forEach { UnregisterEventHotKey($0) }
+        hotkeys = []
+        actions = []
         guard !paused else { return }
-        handler?(action)
-    }
-
-    fileprivate func reenableTap() {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-    }
-
-    fileprivate var isPaused: Bool { paused }
-
-    private func installTap() -> Bool {
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: mask, callback: hotkeyTapCallback, userInfo: nil)
-        else { return false }
-        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        tapSource = source
-        return true
-    }
-
-    private func installCarbon() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), carbonCallback, 1, &spec, nil, &carbonHandler)
-        for (index, entry) in shortcuts.enumerated() where !entry.0.fn {
+        if eventHandler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), hotkeyCallback, 1, &spec, nil, &eventHandler)
+        }
+        let shortcuts: [(Shortcut, HotkeyAction)] = [
+            (Settings.nextShortcut, .next), (Settings.redoShortcut, .redo), (Settings.microphoneShortcut, .microphone),
+        ]
+        for (index, (shortcut, action)) in shortcuts.enumerated() {
+            actions.append(action)
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: OSType(0x5354_5243), id: UInt32(index))
-            if RegisterEventHotKey(
-                UInt32(entry.0.keyCode), entry.0.carbonModifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr,
-               let ref
-            {
-                carbonRefs.append(ref)
-            }
+            RegisterEventHotKey(
+                UInt32(shortcut.keyCode), shortcut.carbonModifiers, id, GetApplicationEventTarget(), 0, &ref)
+            if let ref { hotkeys.append(ref) }
         }
     }
 
-    private func uninstall() {
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
-        }
-        tap = nil
-        tapSource = nil
-        carbonRefs.forEach { UnregisterEventHotKey($0) }
-        carbonRefs = []
-        if let carbonHandler { RemoveEventHandler(carbonHandler) }
-        carbonHandler = nil
-        active = false
+    /// While the user records a new shortcut, its field must get all keys.
+    func setPaused(_ value: Bool) {
+        guard paused != value else { return }
+        paused = value
+        reload()
     }
 
-    fileprivate func carbonFired(index: Int) {
-        guard shortcuts.indices.contains(index) else { return }
-        fire(shortcuts[index].1)
+    fileprivate func fired(index: Int) {
+        guard actions.indices.contains(index) else { return }
+        handler?(actions[index])
     }
 }
 
-/// Runs on the main run loop: the tap source is on the main thread.
-private func hotkeyTapCallback(
-    proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, userInfo: UnsafeMutableRawPointer?
-) -> Unmanaged<CGEvent>? {
-    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-        MainActor.assumeIsolated { HotkeyCenter.shared.reenableTap() }
-        return Unmanaged.passUnretained(event)
-    }
-    guard type == .keyDown else { return Unmanaged.passUnretained(event) }
-    let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-    let repeated = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-    let flags = event.flags
-    let action: HotkeyAction? = MainActor.assumeIsolated {
-        let center = HotkeyCenter.shared
-        guard !center.isPaused else { return nil }
-        return center.shortcuts.first { shortcut, _ in
-            var flags = flags
-            if shortcut.tapFlagsIgnoreFn, !shortcut.fn { flags.remove(.maskSecondaryFn) }
-            return shortcut.matches(flags, keyCode: code)
-        }?.1
-    }
-    guard let action else { return Unmanaged.passUnretained(event) }
-    if !repeated {
-        MainActor.assumeIsolated { HotkeyCenter.shared.fire(action) }
-    }
-    return nil
-}
-
-private func carbonCallback(
+private func hotkeyCallback(
     _: EventHandlerCallRef?, event: EventRef?, _: UnsafeMutableRawPointer?
 ) -> OSStatus {
     guard let event else { return OSStatus(eventNotHandledErr) }
@@ -255,6 +162,6 @@ private func carbonCallback(
         event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
         MemoryLayout<EventHotKeyID>.size, nil, &id)
     let index = Int(id.id)
-    MainActor.assumeIsolated { HotkeyCenter.shared.carbonFired(index: index) }
+    MainActor.assumeIsolated { HotkeyCenter.shared.fired(index: index) }
     return noErr
 }

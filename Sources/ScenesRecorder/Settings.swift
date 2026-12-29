@@ -55,19 +55,10 @@ enum Settings {
         }
     }
 
-    /// True after the app asked macOS for this permission.
-    static func wasRequested(_ permission: String) -> Bool {
-        defaults.bool(forKey: "requested.\(permission)")
-    }
-
-    static func setRequested(_ permission: String) {
-        defaults.set(true, forKey: "requested.\(permission)")
-    }
-
-    /// The person chose to use the app without Accessibility.
-    static var skipsAccessibility: Bool {
-        get { defaults.bool(forKey: "skipsAccessibility") }
-        set { defaults.set(newValue, forKey: "skipsAccessibility") }
+    /// True after the app asked macOS for Accessibility.
+    static var requestedAccessibility: Bool {
+        get { defaults.bool(forKey: "requested.accessibility") }
+        set { defaults.set(newValue, forKey: "requested.accessibility") }
     }
 
     static var nextShortcut: Shortcut {

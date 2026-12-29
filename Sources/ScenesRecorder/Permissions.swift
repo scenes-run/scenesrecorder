@@ -1,36 +1,40 @@
 import AVFoundation
 import AppKit
 
+/// Another app, whose window the recorder can resize.
+struct TargetApp: Hashable {
+    let name: String
+    let bundleID: String
+
+    var icon: NSImage? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
+    }
+}
+
 /// A macOS permission that the person gives in System Settings.
-enum Permission: String {
-    case screenRecording, accessibility, microphone
+enum Permission: Hashable {
+    case screenRecording, microphone
+    /// Accessibility, asked only when the person resizes a window of the app.
+    case resize(TargetApp)
 
     var isAllowed: Bool {
         switch self {
         case .screenRecording: CGPreflightScreenCaptureAccess()
-        case .accessibility: Self.canControlAllApps
         case .microphone: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        case .resize(let app): Self.canControl(app.bundleID)
         }
     }
 
-    /// Since macOS 27.3 a person can give Accessibility for some apps only, and
-    /// `AXIsProcessTrusted` is then true. The shortcuts need it for all apps.
+    /// Since macOS 27.3 a person gives Accessibility for each app to control.
+    /// `AXIsProcessTrusted` is then true when one app is in the list.
     static let hasAppChoice = if #available(macOS 27.3, *) { true } else { false }
 
-    private static var canControlAllApps: Bool {
-        guard #available(macOS 27.3, *) else { return AXIsProcessTrusted() }
-        return isTrusted(for: kAXTrustedCheckTargetAllApplications)
-    }
-
-    /// True when the app can control the app BUNDLE, for example its windows.
+    /// True when the app can control the windows of the app BUNDLE.
     static func canControl(_ bundle: String?) -> Bool {
-        guard #available(macOS 27.3, *), let bundle else { return canControlAllApps }
-        return isTrusted(for: bundle as CFString)
-    }
-
-    @available(macOS 27.3, *)
-    private static func isTrusted(for target: CFString) -> Bool {
-        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier: target] as CFDictionary)
+        guard #available(macOS 27.3, *) else { return AXIsProcessTrusted() }
+        let target = bundle.map { $0 as CFString } ?? kAXTrustedCheckTargetAllApplications
+        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier: target] as CFDictionary)
     }
 
     /// Open the page of the permission in System Settings. The request puts the
@@ -40,23 +44,18 @@ enum Permission: String {
         switch self {
         case .screenRecording:
             CGRequestScreenCaptureAccess()
-        case .accessibility:
+        case .resize:
             // Before macOS 27.3 each request shows a prompt over the page.
-            if Self.hasAppChoice || !Settings.wasRequested(rawValue) {
-                Settings.setRequested(rawValue)
+            if Self.hasAppChoice || !Settings.requestedAccessibility {
+                Settings.requestedAccessibility = true
                 _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             }
         case .microphone:
             break
         }
-        openSettings()
-    }
-
-    @MainActor
-    private func openSettings() {
         let pane = switch self {
         case .screenRecording: "Privacy_ScreenCapture"
-        case .accessibility: "Privacy_Accessibility"
+        case .resize: "Privacy_Accessibility"
         case .microphone: "Privacy_Microphone"
         }
         NSWorkspace.shared.open(
@@ -69,14 +68,19 @@ enum Permission: String {
 enum PermissionCheck {
     static let argument = "--permission-allowed"
 
-    /// The exit code of the new process, for the permission NAME.
-    static func exitCode(_ name: String?) -> Int32 {
-        name.flatMap(Permission.init)?.isAllowed == true ? 0 : 1
+    /// The exit code of the new process. APP is the bundle ID of the app to
+    /// resize, or nil for Screen Recording.
+    static func exitCode(_ app: String?) -> Int32 {
+        (app.map { Permission.canControl($0) } ?? Permission.screenRecording.isAllowed) ? 0 : 1
     }
 
     static func allowedAfterReopen(_ permission: Permission) async -> Bool {
-        guard let app = Bundle.main.executablePath else { return false }
-        return await Process.status(of: app, [argument, permission.rawValue]) == 0
+        guard let path = Bundle.main.executablePath else { return false }
+        return switch permission {
+        case .screenRecording: await Process.status(of: path, [argument]) == 0
+        case .resize(let app): await Process.status(of: path, [argument, app.bundleID]) == 0
+        case .microphone: false
+        }
     }
 }
 

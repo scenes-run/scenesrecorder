@@ -10,7 +10,7 @@ enum WindowSizerError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noAccess: "Resizing a window needs Accessibility access."
+        case .noAccess: "macOS cannot allow the resize of this app."
         case .notFound: "The window is gone."
         case .refused: "The app refused the new size."
         }
@@ -78,8 +78,10 @@ enum WindowSizer {
 
     /// Bring WINDOW to the front: other windows on its area would be recorded.
     static func raise(_ window: SCWindow?) {
-        guard let window, let pid = window.owningApplication?.processID else { return }
-        if let element = element(for: window, pid: pid) {
+        guard let window, let app = window.owningApplication else { return }
+        let pid = app.processID
+        // Without access, a request could show a prompt of macOS over the window.
+        if Permission.canControl(app.bundleIdentifier), let element = element(for: window, pid: pid) {
             AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         }
         NSRunningApplication(processIdentifier: pid)?.activate()
