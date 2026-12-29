@@ -189,12 +189,19 @@ after an update. To install a local build, quit the app and run
 
 ## Release
 
-Run the checks on a Mac. Set `SIGN_IDENTITY` to the full name of the
-Developer ID Application certificate and `NOTARY_PROFILE` to a saved
-`notarytool` keychain profile. Run `scripts/notarize.sh`. It builds for
-Apple silicon and Intel, signs the app and disk image, submits both to Apple,
-and attaches and checks the tickets. The release files are
-`build/StudioRecorder.dmg` and its checksum.
+On a Mac, sign in with GitHub CLI. Set `SIGN_IDENTITY` to the full name of
+the Developer ID Application certificate and `NOTARY_PROFILE` to a saved
+`notarytool` keychain profile.
+
+Run `scripts/release.sh` from a clean copy of the latest commit on `main`.
+It runs the checks, builds for Apple silicon and Intel, and signs and
+notarizes the app and disk image. It uploads `StudioRecorder.dmg` and its
+checksum, checks the files on GitHub, then publishes the latest release
+with the tag `v<app version>` on the build commit.
+
+To check a draft or a published release, run `scripts/release.sh --check v0.1.14` with
+the version tag. Omit `--check` to publish a draft. To build and notarize locally
+without a GitHub release, run `scripts/notarize.sh`.
 
 ## License
 
