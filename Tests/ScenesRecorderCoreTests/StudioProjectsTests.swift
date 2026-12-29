@@ -7,7 +7,7 @@ private func page(_ json: String) -> StudioResponse {
 }
 
 @Suite struct StudioProjectsTests {
-    @Test func projectsKeepBoardOrderAcrossPagesAndShowVersions() async throws {
+    @Test func projectsAreNewestFirstAcrossPagesWithoutDiscardedOnes() async throws {
         let client = StudioClient { request in
             let url = try #require(request.url)
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
@@ -15,15 +15,17 @@ private func page(_ json: String) -> StudioResponse {
             case "0":
                 return page("""
                     {"items":[
-                      {"id":"b","slug":"demo","display_title":"Demo","kind":"custom","status":"idea"},
-                      {"id":"c","slug":"test","display_title":"Test","kind":"custom","status":"discarded"}
+                      {"id":"b","slug":"demo","display_title":"Demo","kind":"custom","status":"idea",
+                       "created_at":"2026-01-01T10:00:00Z"},
+                      {"id":"c","slug":"test","display_title":"Test","kind":"custom","status":"discarded",
+                       "created_at":"2026-01-03T10:00:00Z"}
                     ],"next_offset":2}
                     """)
             case "2":
                 return page("""
                     {"items":[
                       {"id":"a","slug":"preview","title":"Demo","display_title":"Demo — Preview",
-                       "kind":"custom","status":"in_progress"}
+                       "kind":"custom","status":"in_progress","created_at":"2026-01-02T10:00:00.123456Z"}
                     ],"next_offset":null}
                     """)
             default:
@@ -32,7 +34,9 @@ private func page(_ json: String) -> StudioResponse {
         }
 
         let projects = try await client.projects()
-        #expect(projects.map(\.title) == ["Demo", "Demo — Preview"])
+        #expect(projects.map(\.title) == ["Demo — Preview", "Demo"])
+        #expect(projects.filter { $0.matches("preview  DEMO") }.map(\.id) == ["a"])
+        #expect(projects.filter { $0.matches(" ") }.count == 2)
     }
 
     @Test func scriptUsesOnlyAudibleVoiceoversAndAllPagesOfTakes() async throws {
@@ -46,7 +50,8 @@ private func page(_ json: String) -> StudioResponse {
                 #expect(Set(values("include")) == ["audio_clips", "shots"])
                 return page("""
                     {
-                      "project":{"id":"p","slug":"demo","display_title":"Demo","kind":"custom","status":"idea"},
+                      "project":{"id":"p","slug":"demo","display_title":"Demo","kind":"custom","status":"idea",
+                                 "created_at":"2026-01-01T10:00:00Z"},
                       "shots":[{"id":"s","code":"S01","beat_label":"B1-L1"}],
                       "audio_clips":[
                         {"track":"voiceover","muted":true},

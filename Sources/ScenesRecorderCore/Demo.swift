@@ -7,7 +7,8 @@ public enum Demo {
 
     public static let bundle = ProjectBundle(
         project: StudioProject(
-            id: "demo", slug: "demo", title: "Harbor 2.0", kind: "custom", status: "in_progress"),
+            id: "demo", slug: "demo", title: "Harbor 2.0", kind: "custom", status: "in_progress",
+            createdAt: .distantPast),
         scripts: [StudioScript(id: "demo", label: "Launch", status: "approved", version: 3, text: script)],
         clips: clips,
         shots: [
@@ -15,6 +16,13 @@ public enum Demo {
             ShotInfo(id: "2", code: "S02", title: "", beatLabel: "B1-L2", takes: ["approved": 1]),
         ],
         readAt: .distantPast, webURL: nil)
+
+    /// The demo project and some others, for `Previews`.
+    public static let projects = [bundle.project] + [
+        "Harbor Launch Teaser", "Atlas Onboarding", "Pier Product Tour", "Release Notes for March",
+        "A Long Project Title That Does Not Fit in the List of the Recorder", "Compass Demo", "Lighthouse Intro",
+        "Harbor Café Édition", "Dockside", "Anchor FAQ", "Tide",
+    ].map { StudioProject(id: $0, slug: $0, title: $0, kind: "custom", status: "idea", createdAt: .distantPast) }
 
     private static let script = """
         ## Meet Harbor

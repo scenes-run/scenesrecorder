@@ -21,6 +21,9 @@ uploads it to Studio. Read `README.md` first.
 - An installed app updates only to a release with the same bundle ID and
   Developer ID team, and with `ScenesRecorder.dmg` as its disk image. Do not
   change these: the installed apps could not update again.
+- Since macOS 27.3, Accessibility has two levels. The shortcuts need "Override
+  System Protections" (all apps). `AXIsProcessTrusted` is also true for "Choose
+  Apps", where only the resize of the chosen apps works: use `Permission`.
 - The app is ScenesRecorder. Keep the wire names `studiorecorder.recipe/v1`,
   `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged:
   existing takes use them.
@@ -39,6 +42,12 @@ uploads it to Studio. Read `README.md` first.
 
 ### Check the app without a person
 
+- The person uses this Mac at the same time. Prefer a check that opens no window
+  and takes no focus. Ask first before a check that does: `--selftest`,
+  `scripts/screenshots.sh`, a start of the app, or System Settings.
+- `SCENESRECORDER_SANDBOX=DIR .build/release/ScenesRecorder --previews DIR` draws
+  the permission steps and the project list off screen, and checks the keys of
+  the list. Look at the pictures in DIR. Add new views to `Previews.swift`.
 - `.build/release/ScenesRecorder --selftest [window name]` records two takes
   of a window on one stream and checks the files. It plays a short system
   sound to check the audio track. Run it from a terminal that has Screen

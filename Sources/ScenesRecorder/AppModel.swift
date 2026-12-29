@@ -49,6 +49,8 @@ final class AppModel {
     var accessibilityAllowed = Permission.accessibility.isAllowed
     /// A permission that an action of the person needs.
     private var neededPermission: Permission?
+    /// The permission that the person just gave: its steps show until Continue.
+    private var givenPermission: Permission?
     private var skipsAccessibility = Settings.skipsAccessibility
         || ProcessInfo.processInfo.environment["SCENESRECORDER_AUTOSTART"] != nil
     var session: Session?
@@ -164,9 +166,9 @@ final class AppModel {
     }
 
     /// The demo project in place of an account, for `Screenshots`.
-    func showDemo() {
+    func showDemo(projects items: [StudioProject] = [Demo.bundle.project]) {
         account = Demo.account
-        projects = .loaded([Demo.bundle.project])
+        projects = .loaded(items)
         bundle = .loaded(Demo.bundle)
         projectID = Demo.bundle.project.id
         scriptID = Demo.bundle.scripts.first?.id
@@ -200,16 +202,35 @@ final class AppModel {
         do {
             let loaded = try await StudioClient(session: connection).project(id)
             guard self.connection === connection, projectID == id else { return }
-            bundle = .loaded(loaded)
-            if !loaded.scripts.contains(where: { $0.id == scriptID }) {
-                scriptID = (loaded.scripts.first { $0.status == "approved" } ?? loaded.scripts.first)?.id
-            }
-            Settings.lastScriptID = scriptID
+            show(loaded)
         } catch {
             guard self.connection === connection, projectID == id else { return }
             if (error as? StudioError)?.status == 401 { authorizationEnded() }
             else { bundle = .failed(error.localizedDescription) }
         }
+    }
+
+    private func show(_ loaded: ProjectBundle) {
+        bundle = .loaded(loaded)
+        if !loaded.scripts.contains(where: { $0.id == scriptID }) {
+            scriptID = (loaded.scripts.first { $0.status == "approved" } ?? loaded.scripts.first)?.id
+        }
+        Settings.lastScriptID = scriptID
+    }
+
+    /// Read the projects and the scripts again when the person comes back to the
+    /// setup: they can have new, rejected, or discarded ones in Studio.
+    func refreshSetup() async {
+        guard let connection, let id = projectID, session == nil, !starting,
+              case .loaded = projects, let read = bundle.value?.readAt, read.timeIntervalSinceNow < -20
+        else { return }
+        let client = StudioClient(session: connection)
+        async let items = client.projects()
+        async let loaded = client.project(id)
+        guard let (items, loaded) = try? await (items, loaded),
+              self.connection === connection, session == nil, !starting else { return }
+        projects = .loaded(items)
+        if projectID == id, case .loaded = bundle { show(loaded) }
     }
 
     /// Read the shots and their takes from Studio again (approvals, reviews),
@@ -269,6 +290,7 @@ final class AppModel {
 
     /// The permission to give before the setup.
     var pendingPermission: Permission? {
+        if let givenPermission { return givenPermission }
         if !screenRecordingAllowed { return .screenRecording }
         if let neededPermission { return neededPermission }
         return accessibilityAllowed || skipsAccessibility ? nil : .accessibility
@@ -281,6 +303,8 @@ final class AppModel {
         if session == nil { neededPermission = permission } else { permission.request() }
     }
 
+    func finishPermission() { givenPermission = nil }
+
     func skipPendingPermission() {
         if pendingPermission == .accessibility {
             skipsAccessibility = true
@@ -290,6 +314,7 @@ final class AppModel {
     }
 
     func refreshPermissions() {
+        let shown = account?.canUpload == true && session == nil ? pendingPermission : nil
         let hadAccessibility = accessibilityAllowed
         screenRecordingAllowed = Permission.screenRecording.isAllowed
         accessibilityAllowed = Permission.accessibility.isAllowed
@@ -299,6 +324,7 @@ final class AppModel {
             neededPermission = nil
             if permission == .microphone, !microphone.isOn { toggleMicrophone() }
         }
+        if let shown, shown.isAllowed { givenPermission = shown }
     }
 
     func loadSources() async {
@@ -358,7 +384,7 @@ final class AppModel {
     func resizeSource(to size: WindowSize) {
         guard let window = source?.window else { return }
         frameError = nil
-        guard Permission.accessibility.isAllowed else { return need(.accessibility) }
+        guard Permission.canControl(window.owningApplication?.bundleIdentifier) else { return need(.accessibility) }
         do {
             try WindowSizer.resize(window, to: size.size)
         } catch {

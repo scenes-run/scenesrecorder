@@ -86,7 +86,7 @@ enum WindowSizer {
     }
 
     static func resize(_ window: SCWindow, to size: CGSize) throws {
-        guard Permission.accessibility.isAllowed else { throw WindowSizerError.noAccess }
+        guard Permission.canControl(window.owningApplication?.bundleIdentifier) else { throw WindowSizerError.noAccess }
         guard let pid = window.owningApplication?.processID, let element = element(for: window, pid: pid) else {
             throw WindowSizerError.notFound
         }

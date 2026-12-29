@@ -20,9 +20,10 @@ its shot in [Scenes.run](https://app.scenes.run) for review.
    production work. It cannot approve, delete or publish. You need the Writer
    role in the workspace.
 3. Follow the steps in the app to allow **Screen Recording** (necessary) and
-   **Accessibility** (for shortcuts with `fn` and window size changes). To use
-   the app without Accessibility, select **Not Now** and set a shortcut without
-   `fn` in Settings. macOS asks for microphone access when you turn the
+   **Accessibility** (for shortcuts with `fn` and window size changes). On
+   macOS 27.3 or later, select **Override System Protections** for Accessibility.
+   To use the app without Accessibility, select **Not Now** and set a shortcut
+   without `fn` in Settings. macOS asks for microphone access when you turn the
    microphone on.
 
 The app uses OAuth with PKCE. It keeps the connection in the macOS login

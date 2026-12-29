@@ -6,10 +6,17 @@ public struct StudioProject: Identifiable, Hashable, Sendable, Decodable {
     public let title: String
     public let kind: String
     public let status: String
+    public let createdAt: Date
 
     private enum CodingKeys: String, CodingKey {
         case id, slug, kind, status
         case title = "display_title"
+        case createdAt = "created_at"
+    }
+
+    /// True when the title has each word of SEARCH, in any order.
+    public func matches(_ search: String) -> Bool {
+        search.split(whereSeparator: \.isWhitespace).allSatisfy { title.localizedStandardContains($0) }
     }
 }
 
@@ -81,8 +88,17 @@ private struct ScriptDetail: Decodable {
     let revision: Text
 }
 
+private let studioDecoder = {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .custom { decoder in
+        let stamp = try decoder.singleValueContainer().decode(String.self)
+        return try Date(stamp, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains(".")))
+    }
+    return decoder
+}()
+
 extension StudioClient {
-    /// Follow Home board order, skipping discarded projects.
+    /// The projects that are not discarded, newest first.
     public func projects() async throws -> [StudioProject] {
         var projects: [StudioProject] = []
         var offset = 0
@@ -90,9 +106,11 @@ extension StudioClient {
             let response = try await request("GET", "/api/v1/projects", query: [
                 "limit": "200", "offset": String(offset),
             ])
-            let page = try JSONDecoder().decode(ProjectPage.self, from: response.data)
+            let page = try studioDecoder.decode(ProjectPage.self, from: response.data)
             projects += page.items.filter { $0.status != "discarded" }
-            guard let next = page.next_offset, next > offset, !page.items.isEmpty else { return projects }
+            guard let next = page.next_offset, next > offset, !page.items.isEmpty else {
+                return projects.sorted { $0.createdAt > $1.createdAt }
+            }
             offset = next
         }
     }
@@ -101,7 +119,7 @@ extension StudioClient {
         let readAt = Date()
         // The default overview omits both the full shots and the timeline.
         let response = try await request("GET", "/api/v1/projects/\(id)", include: ["shots", "audio_clips"])
-        let detail = try JSONDecoder().decode(ProjectDetail.self, from: response.data)
+        let detail = try studioDecoder.decode(ProjectDetail.self, from: response.data)
         let pid = detail.project.id
         async let shots = shotStates(detail.shots, project: pid)
         async let scripts = recordingScripts(project: pid)
@@ -113,18 +131,13 @@ extension StudioClient {
     }
 
     private func revisions<Item: Decodable>(_ id: String, filters: [String: String]) async throws -> [Item] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let stamp = try decoder.singleValueContainer().decode(String.self)
-            return try Date(stamp, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains(".")))
-        }
         var items: [Item] = []
         var query = filters
         query["limit"] = "100"
         var seen = Set<String>()
         while true {
             let response = try await request("GET", "/api/v1/projects/\(id)/revisions", query: query)
-            let page = try decoder.decode(RevisionPage<Item>.self, from: response.data)
+            let page = try studioDecoder.decode(RevisionPage<Item>.self, from: response.data)
             items += page.items
             guard let cursor = page.next_cursor, !cursor.isEmpty, !page.items.isEmpty else { return items }
             guard seen.insert(cursor).inserted else {

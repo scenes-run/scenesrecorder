@@ -6,13 +6,18 @@ import SwiftUI
 enum ScenesRecorderApp {
     static func main() {
         let arguments = CommandLine.arguments.dropFirst()
-        if arguments.first == ScreenRecordingCheck.argument { exit(ScreenRecordingCheck.exitCode) }
+        if arguments.first == PermissionCheck.argument { exit(PermissionCheck.exitCode(arguments.dropFirst().first)) }
         if arguments.first == "--selftest" {
             _ = NSApplication.shared
             Task {
                 exit(await SelfTest.run(arguments: Array(arguments.dropFirst())))
             }
             RunLoop.main.run()
+        }
+        if arguments.first == "--previews", let folder = arguments.dropFirst().first {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+            Task { exit(await Previews.run(folder: URL(fileURLWithPath: folder, isDirectory: true))) }
+            NSApplication.shared.run()
         }
         if arguments.first == "--screenshots", let folder = arguments.dropFirst().first {
             NSApplication.shared.setActivationPolicy(.regular)
@@ -68,6 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidBecomeActive(_: Notification) {
         model?.refreshPermissions()
+    }
+
+    func windowDidBecomeKey(_: Notification) {
+        guard let model else { return }
+        Task { await model.refreshSetup() }
     }
 
     func windowShouldClose(_: NSWindow) -> Bool {

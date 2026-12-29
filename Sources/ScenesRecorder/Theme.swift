@@ -128,46 +128,57 @@ struct FieldRow<Content: View>: View {
     }
 }
 
+/// The closed state of a field that opens a menu or a list.
+struct FieldLabel: View {
+    let title: String
+    var detail: String = ""
+    var dot: Color?
+    @State private var hover = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if let dot {
+                Circle().fill(dot).frame(width: 6, height: 6)
+            }
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.faint)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Theme.faint)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Theme.raisedHover : Theme.raised))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+    }
+}
+
 /// A menu that looks like a field.
 struct FieldMenu<Content: View>: View {
     let title: String
     var detail: String = ""
     var dot: Color?
     @ViewBuilder let content: Content
-    @State private var hover = false
 
     var body: some View {
         Menu {
             content
         } label: {
-            HStack(spacing: 7) {
-                if let dot {
-                    Circle().fill(dot).frame(width: 6, height: 6)
-                }
-                Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Theme.raisedHover : Theme.raised))
-            .contentShape(Rectangle())
+            FieldLabel(title: title, detail: detail, dot: dot)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .onHover { hover = $0 }
     }
 }
 

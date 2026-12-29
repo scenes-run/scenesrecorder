@@ -127,6 +127,12 @@ final class HotkeyCenter {
     /// A shortcut needs Accessibility access that the app does not have.
     private(set) var needsAccessibility = false
 
+    /// The event tap gets the keys. After a new grant, macOS can keep them from
+    /// the running app until it opens again.
+    var seesKeys: Bool {
+        tap != nil && (!Permission.hasAppChoice || CGPreflightListenEventAccess())
+    }
+
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var carbonRefs: [EventHotKeyRef] = []
@@ -140,7 +146,7 @@ final class HotkeyCenter {
         shortcuts = [(Settings.nextShortcut, .next), (Settings.redoShortcut, .redo),
                      (Settings.microphoneShortcut, .microphone)]
         needsAccessibility = false
-        if AXIsProcessTrusted(), installTap() {
+        if Permission.accessibility.isAllowed, installTap() {
             active = true
             return
         }

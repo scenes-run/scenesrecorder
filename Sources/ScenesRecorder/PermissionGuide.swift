@@ -4,14 +4,27 @@ import SwiftUI
 struct PermissionGuide: View {
     let model: AppModel
     let permission: Permission
-    @State private var requested: Bool
-    /// macOS has the grant, but the running app cannot use it.
-    @State private var needsReopen = false
+    /// False in `Previews`, which gives the grant.
+    private let follows: Bool
+    @State private var grant: Grant
 
-    init(model: AppModel, permission: Permission) {
+    /// What macOS gave to the app.
+    enum Grant {
+        case none
+        /// Accessibility for some apps only.
+        case someApps
+        /// The running app cannot use the grant.
+        case afterReopen
+        case full
+
+        var isGiven: Bool { self == .afterReopen || self == .full }
+    }
+
+    init(model: AppModel, permission: Permission, preview: Grant? = nil) {
         self.model = model
         self.permission = permission
-        _requested = State(initialValue: permission.wasRequested)
+        follows = preview == nil
+        _grant = State(initialValue: preview ?? .none)
     }
 
     var body: some View {
@@ -26,16 +39,7 @@ struct PermissionGuide: View {
                 Text("Allow \(permission.name)").stageText(19, weight: .semibold)
                 reasons
                 steps
-                VStack(spacing: 8) {
-                    Button(action: advance) { Text(actionTitle) }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .keyboardShortcut(.defaultAction)
-                    if permission != .screenRecording {
-                        Button("Not Now") { model.skipPendingPermission() }
-                            .buttonStyle(QuietButtonStyle())
-                            .keyboardShortcut(.cancelAction)
-                    }
-                }
+                actions
             }
             .frame(maxWidth: 312)
             .padding(.horizontal, 24)
@@ -45,7 +49,7 @@ struct PermissionGuide: View {
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        .task { await follow() }
+        .task { if follows { await follow() } }
     }
 
     // MARK: Why
@@ -85,34 +89,50 @@ struct PermissionGuide: View {
 
     private var steps: some View {
         VStack(spacing: 0) {
-            step(1, done: needsReopen) {
-                if requested {
-                    Text("Open **System Settings**")
-                } else {
-                    Text("Select **Open System Settings** in the macOS message")
-                }
-            }
+            step(1) { Text("Open **System Settings**") }
             divider
-            step(2, done: needsReopen) {
-                HStack(spacing: 6) {
+            if permission == .accessibility, Permission.hasAppChoice {
+                if grant == .someApps {
+                    step(2) {
+                        Text("Click")
+                        Image(systemName: "info.circle").foregroundStyle(Theme.muted)
+                        Text("next to")
+                        appName
+                    }
+                    divider
+                    step(3) {
+                        Text("Turn on **Control Your Entire Mac and All Apps**")
+                        Spacer(minLength: 4)
+                        SettingsSwitch(isOn: false)
+                    }
+                } else {
+                    step(2) {
+                        Text("Click")
+                        SettingsButton { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
+                        Text("then")
+                        appName
+                    }
+                    divider
+                    step(3) {
+                        Text("Click")
+                        SettingsButton { Text("Override System Protections") }
+                    }
+                }
+            } else {
+                step(2) {
                     Text("Turn on")
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .frame(width: 22, height: 22)
-                        .overlay(RoundedRectangle(cornerRadius: 4.5).strokeBorder(Theme.line, lineWidth: 1).padding(2))
-                        .accessibilityHidden(true)
-                    Text("**ScenesRecorder**")
+                    appName
                     Spacer(minLength: 4)
-                    SettingsSwitch(isOn: needsReopen)
+                    SettingsSwitch(isOn: grant.isGiven)
                 }
             }
             if permission == .screenRecording {
                 divider
-                step(3, done: false) {
-                    if needsReopen {
+                step(3, done: grant == .full) {
+                    if grant == .afterReopen {
                         Text("Reopen **ScenesRecorder**")
                     } else {
-                        Text("Select **Quit & Reopen**")
+                        Text("Click **Quit & Reopen**")
                     }
                 }
             }
@@ -120,12 +140,24 @@ struct PermissionGuide: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Theme.raised))
     }
 
+    private var appName: some View {
+        HStack(spacing: 4) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 22, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: 4.5).strokeBorder(Theme.line, lineWidth: 1).padding(2))
+                .accessibilityHidden(true)
+            Text("**ScenesRecorder**")
+        }
+    }
+
     private var divider: some View {
         Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 44)
     }
 
-    private func step(_ number: Int, done: Bool, @ViewBuilder content: () -> some View) -> some View {
-        HStack(spacing: 12) {
+    private func step(_ number: Int, done: Bool? = nil, @ViewBuilder content: () -> some View) -> some View {
+        let done = done ?? grant.isGiven
+        return HStack(spacing: 12) {
             Group {
                 if done {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
@@ -136,7 +168,7 @@ struct PermissionGuide: View {
             .foregroundStyle(done ? Theme.good : Theme.accent)
             .frame(width: 20, height: 20)
             .background(Circle().fill((done ? Theme.good : Theme.accent).opacity(0.14)))
-            content()
+            HStack(spacing: 5) { content() }
                 .stageText(13, color: done ? Theme.muted : Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -149,29 +181,65 @@ struct PermissionGuide: View {
 
     // MARK: Actions
 
-    private var actionTitle: String {
-        if needsReopen { return "Reopen ScenesRecorder" }
-        return requested ? "Open System Settings" : "Continue"
+    private var actions: some View {
+        VStack(spacing: 8) {
+            if !grant.isGiven {
+                Button("Open System Settings") { permission.request() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+            }
+            HStack(spacing: 8) {
+                if permission != .screenRecording, !grant.isGiven {
+                    Button { model.skipPendingPermission() } label: { Text("Not Now").frame(maxWidth: .infinity) }
+                        .buttonStyle(QuietButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                }
+                Button(grant == .afterReopen ? "Reopen ScenesRecorder" : "Continue", action: advance)
+                    .buttonStyle(PrimaryButtonStyle(filled: grant.isGiven))
+                    .keyboardShortcut(grant.isGiven ? .defaultAction : nil)
+                    .disabled(!grant.isGiven)
+                    .opacity(grant.isGiven ? 1 : 0.45)
+            }
+        }
     }
 
     private func advance() {
-        if needsReopen { return NSApp.reopen() }
-        permission.request()
-        requested = true
+        if grant == .afterReopen { NSApp.reopen() } else { model.finishPermission() }
     }
 
-    /// Follow the switch in System Settings while the steps show.
+    /// Follow the changes in System Settings while the steps show.
     private func follow() async {
         while !Task.isCancelled {
             model.refreshPermissions()
-            if permission.isAllowed { return NSApp.activate() }
-            if permission == .screenRecording, requested, !needsReopen,
-               await ScreenRecordingCheck.allowedAfterReopen() {
-                needsReopen = true
-                NSApp.activate()
+            let new = await currentGrant()
+            if new != grant, !Task.isCancelled {
+                grant = new
+                if new.isGiven { NSApp.activate() }
             }
             try? await Task.sleep(for: .seconds(1.5))
         }
+    }
+
+    private func currentGrant() async -> Grant {
+        if permission.isAllowed {
+            return permission == .accessibility && !HotkeyCenter.shared.seesKeys ? .afterReopen : .full
+        }
+        if permission != .microphone, await PermissionCheck.allowedAfterReopen(permission) { return .afterReopen }
+        return permission == .accessibility && AXIsProcessTrusted() ? .someApps : .none
+    }
+}
+
+/// A button of System Settings.
+private struct SettingsButton<Label: View>: View {
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        label
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 24, minHeight: 22)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.text.opacity(0.16)))
     }
 }
 

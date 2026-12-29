@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SetupView: View {
     @Bindable var model: AppModel
+    @State private var pickingProject = false
     @State private var pickingSource = false
 
     var body: some View {
@@ -94,7 +95,7 @@ struct SetupView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    ScriptField(model: model)
+                    ScriptField(model: model) { pickingProject = true }
                     FieldRow(label: "Source") {
                         SourceCard(model: model) { pickingSource = true }
                             .popover(isPresented: $pickingSource, arrowEdge: .trailing) {
@@ -133,6 +134,9 @@ struct SetupView: View {
             .padding(14)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
+        .projectList(model.projects.value ?? [], selected: model.projectID, isPresented: $pickingProject) { id in
+            Task { await model.selectProject(id) }
+        }
         .task {
             async let projects: Void = model.loadProjects()
             async let sources: Void = model.loadSources()
@@ -146,6 +150,7 @@ struct SetupView: View {
 
 private struct ScriptField: View {
     @Bindable var model: AppModel
+    let pickProject: () -> Void
 
     var body: some View {
         FieldRow(label: "Script") {
@@ -173,23 +178,8 @@ private struct ScriptField: View {
                     Task { await model.loadProjects() }
                 }
             }
-        case .loaded(let projects):
-            FieldMenu(title: model.project?.title ?? "Project") {
-                let recording = projects.filter { $0.kind == "custom" }
-                let other = projects.filter { $0.kind != "custom" }
-                if recording.isEmpty || other.isEmpty {
-                    items(projects)
-                } else {
-                    Section("Custom") { items(recording) }
-                    Section("Other") { items(other) }
-                }
-            }
-        }
-    }
-
-    private func items(_ projects: [StudioProject]) -> some View {
-        ForEach(projects) { project in
-            Button(project.title) { Task { await model.selectProject(project.id) } }
+        case .loaded:
+            ProjectField(title: model.project?.title, open: pickProject)
         }
     }
 
@@ -225,7 +215,9 @@ private struct ScriptField: View {
 
     @ViewBuilder private var scriptItems: some View {
         ForEach(model.bundle.value?.scripts ?? []) { script in
-            Button("\(script.label) · v\(script.version)") { model.selectScript(script.id) }
+            Toggle("\(script.label) · v\(script.version)", isOn: Binding(
+                get: { model.localScript == nil && model.scriptID == script.id },
+                set: { _ in model.selectScript(script.id) }))
         }
         Divider()
         Button("Open File…") { model.openScriptFile() }
