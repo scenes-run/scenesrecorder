@@ -6,7 +6,7 @@ its shot in [Scenes.run](https://app.scenes.run) for review.
 
 ## Start
 
-1. Open `ScenesRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
+1. Open `ScenesRecorder.dmg` from [Releases](https://github.com/scenes-run/scenesrecorder/releases).
    Drag **ScenesRecorder** to **Applications** and open it.
 2. Select **Sign In with Scenes.run**. In the browser, check the workspace and
    select **Approve**. The app can read projects and scripts, and add and edit
