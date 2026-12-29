@@ -154,7 +154,7 @@ extension StudioClient {
     }
 
     /// Use Studio's resumable transfer protocol. Never send a whole large file,
-    /// even if the service advertises parts above Cloudflare's request limit.
+    /// even if the service advertises parts above the 100 MB request limit.
     private func sendVideo(
         _ file: FileHandle, filename: String, size: Int, onProgress: @Sendable (UploadProgress) -> Void
     ) async throws -> Media {

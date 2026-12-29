@@ -129,7 +129,7 @@ private actor UploadServer {
         #expect(bodies.first == bodies.last)
     }
 
-    @Test func largeTakeFitsThroughCloudflareEvenWhenStudioSuggestsLargerParts() async throws {
+    @Test func largeTakeStaysBelowRequestLimitEvenWhenStudioSuggestsLargerParts() async throws {
         let url = file
         defer { try? FileManager.default.removeItem(at: url) }
         try Data().write(to: url)

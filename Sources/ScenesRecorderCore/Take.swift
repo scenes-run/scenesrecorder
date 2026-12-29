@@ -19,7 +19,7 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
     }
 
     public let id: UUID
-    /// Absent on takes from versions without account pairing.
+    /// The account that recorded the take, if present.
     public var owner: StudioAccount.Owner?
     public let projectID: String
     public let projectSlug: String
@@ -32,7 +32,7 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
     public let fileName: String
     public let createdAt: Date
     public var durationS: Double
-    /// The file has a microphone track; nil in the records of older builds.
+    /// Whether the file has a microphone track, if known.
     public var hasVoice: Bool?
     public let minimumS: Double
     public let plannedS: Double

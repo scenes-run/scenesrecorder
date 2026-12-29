@@ -51,7 +51,7 @@ final class TakeStore {
         return takes.filter { $0.owner == owner }
     }
 
-    /// Old builds had no account identity. Only offer these in their original project.
+    /// Takes with no recorded account. Only offer these in their original project.
     func unpaired(project: String?) -> [Take] {
         guard owner != nil else { return [] }
         return takes.filter { $0.owner == nil && $0.projectID == project && $0.isOutstanding }

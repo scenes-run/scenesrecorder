@@ -1,13 +1,13 @@
 import Foundation
 
-// Recording scripts (studio `docs/recording-script.md`): Markdown in which each
-// line of the recording starts with a duration tag, for example
-// `### [8s] Open the queue`, followed by `Say:` (the voice-over, made later
-// with voice generation) and `Show:` (what the presenter does on the screen);
-// or a table with a say column and a show column, one row for each line.
+// Recording scripts: Markdown in which each line of the recording starts with
+// a duration tag, for example `### [8s] Open the queue`, followed by `Say:`
+// (the voice-over, made later with voice generation) and `Show:` (what the
+// presenter does on the screen); or a table with a say column and a show
+// column, one row for each line.
 //
-// Port of studio `web/src/prompter/recordingScript.ts`. The patterns are the
-// TypeScript ones; `JSRegex` gives them JavaScript semantics on ICU.
+// Matches the Studio prompter parser. `JSRegex` gives the patterns JavaScript
+// regular expression semantics on ICU.
 
 public struct ScriptCue: Sendable, Equatable, Identifiable {
     /// Zero-based position in the script.
@@ -100,7 +100,7 @@ private let blankLinesRE = JSRegex(#"\n{3,}"#)
 private let newlineRE = JSRegex(#"\r\n?"#)
 private let tildeSpaceRE = JSRegex(#"[~\s]"#)
 
-/// The measured rate of the voice (`story-and-script/references/film-clock.md`).
+/// The speaking rate used to estimate line durations, in words per second.
 private let wordsPerS = 2.7
 
 // MARK: - Parser

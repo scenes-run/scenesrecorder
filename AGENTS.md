@@ -13,15 +13,15 @@ uploads it to Studio. Read `README.md` first.
   only for takes that the person finished.
 - The UI is small, dark, and quiet. No help text, no taglines. A shortcut
   shows as keycaps on its control.
-- Keep the script parser equal to the Studio prompter parser
-  (`../studio/web/src/prompter/recordingScript.ts`). Port each change there to
-  `Sources/ScenesRecorderCore/RecordingScript.swift` with its tests.
+- Keep the script parser equal to the Studio prompter parser. Update
+  `Sources/ScenesRecorderCore/RecordingScript.swift` and its tests when the
+  script format changes.
 - The system sound is always the first audio track of a take, and the
   microphone the second: Studio plays and measures only the first one.
-- The app is ScenesRecorder. The names `studiorecorder.recipe/v1`,
-  `"provider": "studiorecorder"`, and `studiorecorder-take-` stay: old takes
-  use them, and another name would make a second revision on a retry.
-  `StudioRecorder.dmg` stays: the Scenes.run website links to it.
+- The app is ScenesRecorder. Keep the wire names `studiorecorder.recipe/v1`,
+  `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged, and
+  keep the installer name `StudioRecorder.dmg`. Existing takes and download
+  links use them.
 - Texts for users say Scenes.run. The code and these instructions say Studio.
 - A take that shows another app, or whose window closed, is never uploaded
   without the person's action.

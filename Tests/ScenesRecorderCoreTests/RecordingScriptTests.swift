@@ -13,7 +13,7 @@ Notes for the voice: calm, close to the microphone.
 ### [8s] Open the queue
 Say: Every morning, the agents leave new work for me.
 
-Show: Open [Validation](https://studio.opendle.dev/validation).
+Show: Open [Validation](https://app.scenes.run/validation).
 Scroll slowly down the grid.
 
 ### [~1m 5s]
@@ -62,7 +62,7 @@ private func cue(_ label: String) -> ScriptCue {
                 index: 0, chapter: "Morning check", label: "Open the queue",
                 durationS: 8, estimated: false, startS: 0,
                 say: "Every morning, the agents leave new work for me.",
-                show: "Open [Validation](https://studio.opendle.dev/validation).\nScroll slowly down the grid."
+                show: "Open [Validation](https://app.scenes.run/validation).\nScroll slowly down the grid."
             ),
             ScriptCue(
                 index: 1, chapter: "Morning check", label: "",

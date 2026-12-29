@@ -4,9 +4,6 @@ Record a screen demo one line at a time on macOS 15 or later. ScenesRecorder
 shows a timed script in a floating window. It sends each finished take to
 its shot in [Scenes.run](https://app.scenes.run) for review.
 
-The app was Studio Recorder before. The repository and the installer keep
-that name for now.
-
 ## Start
 
 1. Open `StudioRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
@@ -20,10 +17,9 @@ that name for now.
    macOS asks for microphone access when you turn the microphone on.
 
 The app uses OAuth with PKCE. It keeps the connection in the macOS login
-keychain. You need no API key, Python installation, or SDK. To switch
-workspaces, go to setup, select the workspace name, and select **Sign Out**.
-Then sign in again. You can also end the connection in Scenes.run under
-**Settings → Agents**.
+keychain. To switch workspaces, go to setup, select the workspace name, and
+select **Sign Out**. Then sign in again. You can also end the connection in
+Scenes.run under **Settings → Agents**.
 
 ## Try a script
 
@@ -143,8 +139,7 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
   many bytes it received. A new attempt can reuse a complete video with the
   same SHA-256. The take ID prevents a second revision on a retry.
 - The app sends a queued take only for the user and workspace that recorded
-  it. For an older take with no account, select its project, open **Takes**,
-  and select **Upload…** on that take.
+  it.
 - The shot of a line has the line ID as its code (`B1-L3`, else `L03`).
   The recorder makes the shot when it does not exist (with `shot_audio:
   model`, so that Scenes.run keeps the sound of the take), and never changes an

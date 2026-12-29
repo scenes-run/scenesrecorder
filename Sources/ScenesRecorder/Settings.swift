@@ -48,7 +48,7 @@ struct WindowSize: Hashable, Codable, Identifiable {
 enum Settings {
     private static var defaults: UserDefaults { .standard }
 
-    /// The settings from before the rename stay in effect until they change.
+    /// Keep legacy settings from `dev.opendle.studiorecorder` until they change.
     static func useOldValues() {
         if let old = defaults.persistentDomain(forName: "dev.opendle.studiorecorder") {
             defaults.register(defaults: old)
@@ -150,8 +150,7 @@ struct SourceMemory: Codable, Equatable {
 }
 
 /// Folders of the app. `SCENESRECORDER_SANDBOX=DIR` puts the takes and
-/// their records in DIR and turns uploads off: for checks by agents. The
-/// name from before the rename also works, so that it never sends a test take.
+/// their records in DIR and turns uploads off.
 enum Folders {
     private static let environment = ProcessInfo.processInfo.environment
     static let sandbox: URL? = (environment["SCENESRECORDER_SANDBOX"] ?? environment["STUDIORECORDER_SANDBOX"])
@@ -167,8 +166,8 @@ enum Folders {
         return folder(in: .applicationSupportDirectory)
     }
 
-    /// Takes from before the rename move to the new folder, or stay in use
-    /// in the old one when the move fails.
+    /// Move a legacy `Studio Recorder` folder to `ScenesRecorder`, or keep
+    /// using it when the move fails.
     private static func folder(in place: FileManager.SearchPathDirectory) -> URL {
         let files = FileManager.default
         let base = files.urls(for: place, in: .userDomainMask)[0]
