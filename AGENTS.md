@@ -77,7 +77,8 @@ uploads it to Studio. Read `README.md` first.
 - Set `SIGN_IDENTITY` to the Developer ID Application name from
   `security find-identity -v -p codesigning`, and `NOTARY_PROFILE` to the
   `notarytool` profile of this Mac. Then run `scripts/release.sh`.
-- Then check that an old version updates to the new release (see above).
+- Then check that an old version updates to the new release (see above). Wait
+  one minute first: GitHub caches the latest release.
 
 ## Git
 
