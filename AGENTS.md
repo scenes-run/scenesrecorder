@@ -19,9 +19,8 @@ uploads it to Studio. Read `README.md` first.
 - The system sound is always the first audio track of a take, and the
   microphone the second: Studio plays and measures only the first one.
 - The app is ScenesRecorder. Keep the wire names `studiorecorder.recipe/v1`,
-  `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged, and
-  keep the installer name `StudioRecorder.dmg`. Existing takes and download
-  links use them.
+  `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged:
+  existing takes use them.
 - Texts for users say Scenes.run. The code and these instructions say Studio.
 - A take that shows another app, or whose window closed, is never uploaded
   without the person's action.

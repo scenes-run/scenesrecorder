@@ -14,7 +14,7 @@ fi
 
 scripts/build-app.sh --universal
 app="build/ScenesRecorder.app"
-dmg=build/StudioRecorder.dmg
+dmg=build/ScenesRecorder.dmg
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 for arch in arm64 x86_64; do
@@ -38,4 +38,4 @@ xcrun stapler staple "$dmg"
 xcrun stapler validate "$dmg"
 codesign --verify --strict "$dmg"
 spctl --assess --type open --context context:primary-signature --verbose "$dmg"
-(cd build && shasum -a 256 StudioRecorder.dmg | tee StudioRecorder.dmg.sha256)
+(cd build && shasum -a 256 ScenesRecorder.dmg | tee ScenesRecorder.dmg.sha256)

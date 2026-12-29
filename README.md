@@ -6,7 +6,7 @@ its shot in [Scenes.run](https://app.scenes.run) for review.
 
 ## Start
 
-1. Open `StudioRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
+1. Open `ScenesRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
    Drag **ScenesRecorder** to **Applications** and open it.
 2. Select **Sign In with Scenes.run**. In the browser, select your workspace
    and approve **Writer** with **Production only** access. This lets the app
@@ -190,7 +190,7 @@ the Developer ID Application certificate and `NOTARY_PROFILE` to a saved
 
 Run `scripts/release.sh` from a clean copy of the latest commit on `main`.
 It runs the checks, builds for Apple silicon and Intel, and signs and
-notarizes the app and disk image. It uploads `StudioRecorder.dmg` and its
+notarizes the app and disk image. It uploads `ScenesRecorder.dmg` and its
 checksum, checks the files on GitHub, then publishes the latest release
 with the tag `v<app version>` on the build commit.
 

@@ -21,7 +21,7 @@ fi
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 main=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
 [[ $(git rev-parse --is-shallow-repository) == false ]] || fail "Fetch the full Git history first."
-dmg=StudioRecorder.dmg
+dmg=ScenesRecorder.dmg
 if [[ -z "$tag" ]]; then
   [[ $(git rev-parse HEAD) == "$main" && -z $(git status --porcelain) ]] ||
     fail "Start with a clean copy of the latest commit on main."
@@ -37,7 +37,7 @@ fi
 
 release=$(gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,assets,targetCommitish \
   --jq 'select(.isPrerelease | not) |
-        select(([.assets[].name] | sort) == ["StudioRecorder.dmg","StudioRecorder.dmg.sha256"]) |
+        select(([.assets[].name] | sort) == ["ScenesRecorder.dmg","ScenesRecorder.dmg.sha256"]) |
         if .isDraft then .targetCommitish else "published" end')
 ref=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
 if [[ "$release" == published ]]; then
