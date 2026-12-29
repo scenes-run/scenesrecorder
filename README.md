@@ -22,8 +22,9 @@ its shot in [Scenes.run](https://app.scenes.run) for review.
 3. Follow the steps in the app to allow **Screen Recording**. macOS asks for
    microphone access when you turn the microphone on. The shortcuts need no
    permission. When you set the size of a window, macOS asks you to allow the
-   control of that app. On macOS 27.3 or later, select **Choose Apps** there:
-   the recorder does not need **Override System Protections**.
+   control of that app. On macOS 27.3 or later, select **Choose Apps** there,
+   add the app, and set it to **Always**. The recorder does not need
+   **Override System Protections**.
 
 The app uses OAuth with PKCE. It keeps the connection in the macOS login
 keychain. To switch workspaces, go to setup, select the workspace name, and

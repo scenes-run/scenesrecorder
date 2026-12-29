@@ -95,6 +95,8 @@ struct PermissionGuide: View {
                     }
                     divider
                     step(3) { add(app) }
+                    divider
+                    step(4) { always }
                 } else {
                     step(2) { add("ScenesRecorder", NSApp.applicationIconImage) }
                     divider
@@ -104,6 +106,8 @@ struct PermissionGuide: View {
                     }
                     divider
                     step(4) { add(app) }
+                    divider
+                    step(5) { always }
                 }
             } else {
                 step(2) {
@@ -145,6 +149,17 @@ struct PermissionGuide: View {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
             .frame(height: 22)
+        }
+    }
+
+    /// macOS sets a new app to Ask First, which gives no access.
+    @ViewBuilder private var always: some View {
+        Text("Set it to")
+        SettingsButton {
+            HStack(spacing: 5) {
+                Text("Always")
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
+            }
         }
     }
 
