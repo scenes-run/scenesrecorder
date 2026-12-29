@@ -14,6 +14,11 @@ enum ScenesRecorderApp {
             }
             RunLoop.main.run()
         }
+        if arguments.first == "--screenshots", let folder = arguments.dropFirst().first {
+            NSApplication.shared.setActivationPolicy(.regular)
+            Task { exit(await Screenshots.run(folder: URL(fileURLWithPath: folder, isDirectory: true))) }
+            NSApplication.shared.run()
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -33,22 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.model = model
         NSApp.mainMenu = makeMenu()
 
-        let panel = RecorderPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 700),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
-            backing: .buffered, defer: false)
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
-        panel.backgroundColor = NSColor(Theme.stage)
-        panel.appearance = NSAppearance(named: .darkAqua)
-        panel.minSize = NSSize(width: 360, height: 300)
+        let panel = RecorderPanel(model: model)
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: RootView(model: model))
         if !panel.setFrameUsingName("ScenesRecorderPanel") {
             if let screen = NSScreen.main?.visibleFrame {
                 panel.setFrameOrigin(NSPoint(x: screen.maxX - 420, y: screen.maxY - 720))
@@ -128,6 +119,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 /// The recorder window floats over the recorded app and takes keys without
 /// taking the focus from it.
 final class RecorderPanel: NSPanel {
+    convenience init(model: AppModel) {
+        self.init(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isMovableByWindowBackground = true
+        level = .floating
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = false
+        collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        backgroundColor = NSColor(Theme.stage)
+        appearance = NSAppearance(named: .darkAqua)
+        minSize = NSSize(width: 360, height: 300)
+        contentView = NSHostingView(rootView: RootView(model: model))
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 

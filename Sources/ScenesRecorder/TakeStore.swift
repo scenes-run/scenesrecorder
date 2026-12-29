@@ -38,6 +38,9 @@ final class TakeStore {
         pump()
     }
 
+    /// The takes of the demo account. Without a client, no upload can start.
+    func showDemo() { owner = Demo.account.owner }
+
     func disconnect() {
         uploadTask?.cancel()
         client = nil

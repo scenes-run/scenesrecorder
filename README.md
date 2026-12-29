@@ -4,6 +4,13 @@ Record a screen demo one line at a time on macOS 15 or later. ScenesRecorder
 shows a timed script in a floating window. It sends each finished take to
 its shot in [Scenes.run](https://app.scenes.run) for review.
 
+<!-- Made by scripts/screenshots.sh -->
+<p align="center">
+  <img src="docs/screenshots/setup.png" width="32%" alt="Setup: the project, the script, the window to record and its size">
+  <img src="docs/screenshots/recording.png" width="32%" alt="A take: a cursor in the voice-over text shows where the voice is">
+  <img src="docs/screenshots/done.png" width="32%" alt="The end of the script: each line with its take and its state">
+</p>
+
 ## Start
 
 1. Open `ScenesRecorder.dmg` from [Releases](https://github.com/scenes-run/scenesrecorder/releases).
@@ -191,6 +198,12 @@ after an update. To install a local build, quit the app and run
   shortcuts, browser and keychain access, the upload queue, and the updater.
 - Set `SCENESRECORDER_SANDBOX` to a test directory to keep test recordings
   separate and disable uploads. See [AGENTS.md](AGENTS.md) for capture checks.
+
+### Screenshots
+
+Run `scripts/screenshots.sh` to make the pictures of this page again. It shows
+the real views with the demo project in `Sources/ScenesRecorderCore/Demo.swift`
+and takes about 30 seconds. The terminal needs Screen Recording access.
 
 ## Release
 

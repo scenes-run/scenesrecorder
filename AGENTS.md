@@ -61,6 +61,24 @@ uploads it to Studio. Read `README.md` first.
 - Test real uploads only in a project that you create for the check. Set
   `"status": "draft"` in the job. Delete the test project after the check.
 
+### README pictures
+
+- When a change shows in setup, a take or the end of a session, run
+  `scripts/screenshots.sh`, look at the pictures in `docs/screenshots`, and
+  commit them with the change.
+- Use only the demo project (`Demo.swift`) in public pictures. Never show a real
+  account, project, or window.
+
+## Release
+
+- After a big change is on `main`, ask the person: "Do you want to publish a new
+  version?" Do not tell the person to run the release. After a yes, or when the
+  person asks for a release, publish it yourself.
+- Set `SIGN_IDENTITY` to the Developer ID Application name from
+  `security find-identity -v -p codesigning`, and `NOTARY_PROFILE` to the
+  `notarytool` profile of this Mac. Then run `scripts/release.sh`.
+- Then check that an old version updates to the new release (see above).
+
 ## Git
 
 - Commit and push finished work to `main` at once. Stage explicit paths.

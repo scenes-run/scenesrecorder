@@ -163,6 +163,16 @@ final class AppModel {
         }
     }
 
+    /// The demo project in place of an account, for `Screenshots`.
+    func showDemo() {
+        account = Demo.account
+        projects = .loaded([Demo.bundle.project])
+        bundle = .loaded(Demo.bundle)
+        projectID = Demo.bundle.project.id
+        scriptID = Demo.bundle.scripts.first?.id
+        store.showDemo()
+    }
+
     func loadProjects() async {
         guard let connection, account?.canUpload == true else { return }
         if case .loading = projects { return }
