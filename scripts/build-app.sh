@@ -6,7 +6,8 @@
 #
 # The signature uses a stable identity (Developer ID Application, else Apple
 # Development) so that macOS keeps the Screen Recording and Accessibility
-# grants across builds. SIGN_IDENTITY overrides the choice.
+# grants across builds. SIGN_IDENTITY overrides the choice. BUILD overrides
+# the build number, to check the update of an old version.
 set -euo pipefail
 cd "${0:A:h}/.."
 archs=()
@@ -25,7 +26,7 @@ cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/"
 
 version=$(git describe --tags --always 2>/dev/null || echo 0)
-build=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+build=${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}
 sed -e "s|__VERSION__|0.1.${build}|" -e "s|__BUILD__|${build}|" \
   Resources/Info.plist > "$app/Contents/Info.plist"
 

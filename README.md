@@ -23,6 +23,14 @@ keychain. To switch workspaces, go to setup, select the workspace name, and
 select **Sign Out**. Then sign in again. You can also end the connection in
 Scenes.run under **Settings → Agents**.
 
+### Updates
+
+When the app opens, it asks GitHub one time for the latest release. If there is
+a new version, a banner shows in setup. Select **Update**: the app downloads
+the disk image, checks its SHA-256 and its signature, replaces itself, and
+opens again. Your permissions and takes stay, and a stopped upload continues.
+A build from source does not look for updates.
+
 ## Try a script
 
 Select a project. Open the script menu and select **Open File…** to use a
@@ -180,7 +188,7 @@ after an update. To install a local build, quit the app and run
   and Scenes.run API client. On Linux, `scripts/check.sh` builds and tests this
   target with Swift Crypto in place of CryptoKit.
 - `Sources/ScenesRecorder` contains the SwiftUI app, ScreenCaptureKit capture,
-  shortcuts, browser and keychain access, and the upload queue.
+  shortcuts, browser and keychain access, the upload queue, and the updater.
 - Set `SCENESRECORDER_SANDBOX` to a test directory to keep test recordings
   separate and disable uploads. See [AGENTS.md](AGENTS.md) for capture checks.
 

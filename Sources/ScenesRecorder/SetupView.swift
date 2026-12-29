@@ -25,6 +25,8 @@ struct SetupView: View {
             .padding(.trailing, 10)
             .frame(height: 40)
 
+            UpdateBanner(model: model)
+
             if model.account?.canUpload == true {
                 if let permission = model.pendingPermission {
                     PermissionGuide(model: model, permission: permission).id(permission)

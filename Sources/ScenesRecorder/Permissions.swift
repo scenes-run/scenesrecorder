@@ -54,30 +54,19 @@ enum ScreenRecordingCheck {
     static var exitCode: Int32 { CGPreflightScreenCaptureAccess() ? 0 : 1 }
 
     static func allowedAfterReopen() async -> Bool {
-        guard let app = Bundle.main.executableURL else { return false }
-        return await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = app
-            process.arguments = [argument]
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus == 0) }
-            do {
-                try process.run()
-            } catch {
-                process.terminationHandler = nil
-                continuation.resume(returning: false)
-            }
-        }
+        guard let app = Bundle.main.executablePath else { return false }
+        return await Process.status(of: app, [argument]) == 0
     }
 }
 
 extension NSApplication {
-    /// Quit, then open the app again when this process has ended.
-    func reopen() {
+    /// Quit, then open APP when this process has ended.
+    func reopen(_ app: URL = Bundle.main.bundleURL) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [
             "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"",
-            "sh", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath,
+            "sh", String(ProcessInfo.processInfo.processIdentifier), app.path,
         ]
         do {
             try process.run()

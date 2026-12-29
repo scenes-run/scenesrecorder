@@ -18,6 +18,7 @@ final class AppModel {
 
     let store = TakeStore()
     let microphone = Microphone()
+    let updater = Updater()
 
     private var connection: StudioSession?
     var account: StudioAccount?
@@ -392,7 +393,7 @@ final class AppModel {
 
     var canStart: Bool {
         account?.canUpload == true && loginError == nil && project != nil && source != nil
-            && !lines.isEmpty && screenRecordingAllowed && !starting
+            && !lines.isEmpty && screenRecordingAllowed && !starting && !updater.isUpdating
     }
 
     func start() async {
@@ -419,10 +420,11 @@ final class AppModel {
     }
 
     /// `SCENESRECORDER_AUTOSTART=1` starts a session at launch, and
-    /// `=record` also starts the first take, `=flow` also stops it early:
-    /// for checks by agents.
+    /// `=record` also starts the first take, `=flow` also stops it early.
+    /// `=update` installs a new release instead: for checks by agents.
     func autostartIfAsked() async {
-        guard let mode = ProcessInfo.processInfo.environment["SCENESRECORDER_AUTOSTART"], session == nil else { return }
+        guard let mode = ProcessInfo.processInfo.environment["SCENESRECORDER_AUTOSTART"], mode != "update",
+              session == nil else { return }
         while case .loading = bundle { try? await Task.sleep(for: .milliseconds(100)) }
         await start()
         if mode == "record" || mode == "flow" {

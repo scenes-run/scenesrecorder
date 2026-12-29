@@ -18,6 +18,9 @@ uploads it to Studio. Read `README.md` first.
   script format changes.
 - The system sound is always the first audio track of a take, and the
   microphone the second: Studio plays and measures only the first one.
+- An installed app updates only to a release with the same bundle ID and
+  Developer ID team, and with `ScenesRecorder.dmg` as its disk image. Do not
+  change these: the installed apps could not update again.
 - The app is ScenesRecorder. Keep the wire names `studiorecorder.recipe/v1`,
   `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged:
   existing takes use them.
@@ -48,6 +51,10 @@ uploads it to Studio. Read `README.md` first.
 - `SCENESRECORDER_AUTOSTART=1` starts a session at launch with the last
   project, script, and source. `=record` also starts a take; `=flow` also
   stops it early, to check the stop at the end of the voice.
+- To check the update, build an old version with the Developer ID certificate:
+  `BUILD=1 scripts/build-app.sh`. Start `build/ScenesRecorder.app` with
+  `SCENESRECORDER_AUTOSTART=update`: it replaces itself with the latest release
+  and opens it. Start the executable in the app, not with `open`.
 - Take window pictures with `screencapture -o -l <window id>`.
 - Stop a check copy by its PID (`pgrep -f "release/ScenesRecorder$"`).
   Never `pkill -x ScenesRecorder`: it also closes the installed app.

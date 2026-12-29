@@ -63,7 +63,9 @@ spctl --assess --type open --context context:primary-signature --verbose "$dmg"
   hdiutil attach -quiet -readonly -nobrowse -mountpoint "$work/image" "$dmg"
   trap 'hdiutil detach -quiet "$work/image"' EXIT
   app="$work/image/ScenesRecorder.app"
-  codesign --verify --strict -R='identifier "dev.opendle.scenesrecorder"' "$app"
+  # The installed apps accept an update only with this signature (Updater.swift).
+  codesign --verify --strict \
+    -R='identifier "dev.opendle.scenesrecorder" and certificate leaf[subject.OU] = "32J9W47SH8"' "$app"
   xcrun stapler validate "$app"
   spctl --assess --type execute --verbose "$app"
   plist="$app/Contents/Info.plist"

@@ -175,7 +175,7 @@ struct TakeStatusIcon: View {
     }
 }
 
-private struct ProgressRing: View {
+struct ProgressRing: View {
     let fraction: Double
 
     var body: some View {
