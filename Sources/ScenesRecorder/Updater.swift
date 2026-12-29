@@ -147,7 +147,10 @@ enum UpdateInstaller {
         let work = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
         defer { try? files.removeItem(at: work) }
         let app = work.appendingPathComponent("ScenesRecorder.app")
-        try await copyApp(in: image, to: app, mount: work.appendingPathComponent("image"))
+        // Not in WORK: on an external disk, macOS refuses a mount there.
+        let mount = files.temporaryDirectory.appendingPathComponent("ScenesRecorder-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: mount) }
+        try await copyApp(in: image, to: app, mount: mount)
 
         let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
         guard await isSignedRelease(app),
