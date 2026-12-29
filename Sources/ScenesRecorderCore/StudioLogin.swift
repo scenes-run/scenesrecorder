@@ -64,7 +64,7 @@ private struct OAuth: Sendable {
 
 /// Public OAuth client. Only the browser receives the sign-in page.
 public struct StudioLogin: Sendable {
-    public static let scheme = "dev.opendle.studiorecorder"
+    public static let scheme = "dev.opendle.scenesrecorder"
     private static let callback = scheme + "://oauth/callback"
     private let clientID: String
     private let state = nonce()
@@ -81,7 +81,7 @@ public struct StudioLogin: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "client_name": "Studio Recorder for Mac",
+            "client_name": "ScenesRecorder for Mac",
             "redirect_uris": [callback],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],

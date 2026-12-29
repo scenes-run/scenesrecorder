@@ -55,6 +55,8 @@ final class TakeWriter: @unchecked Sendable {
         self.queue = queue
         self.frameRate = frameRate
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        // The part before a crash or a power loss stays playable.
+        writer.movieFragmentInterval = CMTime(value: 2, timescale: 1)
         let bitsPerPixel = codec == .hevc ? 0.05 : 0.08
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: codec == .hevc ? AVVideoCodecType.hevc : .h264,
@@ -69,6 +71,8 @@ final class TakeWriter: @unchecked Sendable {
                 AVVideoAverageBitRateKey: Int(size.width * size.height * Double(frameRate) * bitsPerPixel),
                 AVVideoExpectedSourceFrameRateKey: frameRate,
                 AVVideoMaxKeyFrameIntervalDurationKey: 2,
+                // Movie fragments fail at random with reordered frames (error -16341).
+                AVVideoAllowFrameReorderingKey: false,
             ],
         ])
         video.expectsMediaDataInRealTime = true

@@ -1,13 +1,13 @@
 import AppKit
 import AuthenticationServices
 import Security
-import StudioRecorderCore
+import ScenesRecorderCore
 
 enum RecorderKeychain {
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "dev.opendle.studiorecorder",
+            kSecAttrService as String: "dev.opendle.scenesrecorder",
             kSecAttrAccount as String: "https://app.scenes.run",
         ]
     }
@@ -41,7 +41,7 @@ enum RecorderKeychain {
             var item = query
             item[kSecValueData as String] = data
             item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            item[kSecAttrLabel as String] = "Studio Recorder · Scenes.run"
+            item[kSecAttrLabel as String] = "ScenesRecorder · Scenes.run"
             try check(SecItemAdd(item as CFDictionary, nil))
         } else {
             try check(status)
@@ -53,6 +53,7 @@ enum RecorderKeychain {
 final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
     private let window: NSWindow
     private var browser: ASWebAuthenticationSession?
+    private var answer: CheckedContinuation<URL, Error>?
 
     init(window: NSWindow) {
         self.window = window
@@ -60,27 +61,49 @@ final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProvid
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
 
+    /// Throws `CancellationError` when the person closes the browser window
+    /// or when the task of this call is cancelled.
     func signIn() async throws -> StudioCredentials {
         let login = try await StudioLogin.begin()
-        let url: URL = try await withCheckedThrowingContinuation { continuation in
-            let browser = ASWebAuthenticationSession(
-                url: login.authorizationURL, callback: .customScheme(StudioLogin.scheme)
-            ) { url, error in
-                if let url {
-                    continuation.resume(returning: url)
-                } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
-                    continuation.resume(throwing: CancellationError())
-                } else {
-                    continuation.resume(throwing: StudioError("The browser could not complete sign-in."))
-                }
+        let url = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                answer = continuation
+                open(login.authorizationURL)
             }
-            browser.presentationContextProvider = self
-            self.browser = browser
-            if !browser.start() {
-                continuation.resume(throwing: StudioError("Could not open the sign-in window."))
+        } onCancel: {
+            Task { @MainActor in
+                self.browser?.cancel()
+                self.finish(.failure(CancellationError()))
             }
         }
-        browser = nil
         return try await login.finish(url)
+    }
+
+    private func open(_ url: URL) {
+        guard !Task.isCancelled else { return finish(.failure(CancellationError())) }
+        // The system calls back on any queue: the closure must not be isolated.
+        let browser = ASWebAuthenticationSession(
+            url: url, callback: .customScheme(StudioLogin.scheme)
+        ) { @Sendable [weak self] url, error in
+            let result: Result<URL, Error>
+            if let url {
+                result = .success(url)
+            } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                result = .failure(CancellationError())
+            } else {
+                result = .failure(StudioError("The browser could not complete sign-in."))
+            }
+            Task { @MainActor in self?.finish(result) }
+        }
+        browser.presentationContextProvider = self
+        self.browser = browser
+        if !browser.start() { finish(.failure(StudioError("Could not open the browser."))) }
+    }
+
+    /// The first answer counts: a cancelled browser session can also call back.
+    private func finish(_ result: Result<URL, Error>) {
+        answer?.resume(with: result)
+        answer = nil
+        browser = nil
     }
 }

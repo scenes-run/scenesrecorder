@@ -242,7 +242,7 @@ final class CaptureEngine: NSObject {
     }
 
     private func size(of region: CaptureRegion) -> CGSize {
-        StudioRecorder.outputSize(
+        ScenesRecorder.outputSize(
             points: region.pointSize, scale: CGFloat(region.filter.pointPixelScale), height: Settings.videoHeight)
     }
 
@@ -355,7 +355,7 @@ final class CaptureEngine: NSObject {
 /// The samples of the stream and its delegate calls. Its state belongs to
 /// `queue`.
 private final class StreamSamples: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sendable {
-    static let queue = DispatchQueue(label: "studiorecorder.frames", qos: .userInitiated)
+    static let queue = DispatchQueue(label: "scenesrecorder.frames", qos: .userInitiated)
     weak var owner: CaptureEngine?
     private var writer: TakeWriter?
     private var meter = LevelMeter()

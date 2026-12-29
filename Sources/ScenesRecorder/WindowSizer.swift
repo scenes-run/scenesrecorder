@@ -10,14 +10,16 @@ enum Permissions {
     static var accessibility: Bool { AXIsProcessTrusted() }
 
     static func requestScreenRecording() {
-        if !CGRequestScreenCaptureAccess() {
+        let first = Settings.isFirstRequest("screenRecording")
+        if !CGRequestScreenCaptureAccess(), !first {
             open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         }
     }
 
     static func requestAccessibility() {
         let key = "AXTrustedCheckOptionPrompt"
-        if !AXIsProcessTrustedWithOptions([key: true] as CFDictionary) {
+        let first = Settings.isFirstRequest("accessibility")
+        if !AXIsProcessTrustedWithOptions([key: true] as CFDictionary), !first {
             open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         }
     }
@@ -57,9 +59,15 @@ enum WindowSizer {
         return CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
     }
 
+    static func isOnScreen(_ window: SCWindow) -> Bool {
+        let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], window.windowID) as? [[String: Any]]
+        return info?.first?[kCGWindowIsOnscreen as String] as? Bool == true
+    }
+
     /// Why the area of window ID does not show that window, or nil when it
     /// does. A take records the area, so it would record what is there.
-    static func problem(with window: SCWindow) -> String? {
+    /// During a take, the recorded app can open its own windows on top.
+    static func problem(with window: SCWindow, duringTake: Bool = false) -> String? {
         let id = window.windowID
         let name = window.title.flatMap { $0.isEmpty ? nil : $0 } ?? "The window"
         guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
@@ -78,7 +86,7 @@ enum WindowSizer {
             else { continue }
             let title = other[kCGWindowName as String] as? String ?? ""
             // Pop-ups of the recorded app have no title; its other windows do.
-            guard owner != pid || !title.isEmpty else { continue }
+            guard owner != pid || (!duringTake && !title.isEmpty) else { continue }
             if rect.intersection(frame).area > frame.area * 0.02 {
                 let app = other[kCGWindowOwnerName as String] as? String ?? "Another window"
                 return "\(owner == pid && !title.isEmpty ? title : app) covers \(name)."

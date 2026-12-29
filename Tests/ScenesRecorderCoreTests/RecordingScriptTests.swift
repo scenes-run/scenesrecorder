@@ -1,5 +1,5 @@
 import Testing
-@testable import StudioRecorderCore
+@testable import ScenesRecorderCore
 
 private let script = """
 ---

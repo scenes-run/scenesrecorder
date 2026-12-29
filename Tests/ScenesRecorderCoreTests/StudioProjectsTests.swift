@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import StudioRecorderCore
+@testable import ScenesRecorderCore
 
 private func page(_ json: String) -> StudioResponse {
     StudioResponse(status: 200, data: Data(json.utf8))

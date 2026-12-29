@@ -48,6 +48,19 @@ struct WindowSize: Hashable, Codable, Identifiable {
 enum Settings {
     private static var defaults: UserDefaults { .standard }
 
+    /// The settings from before the rename stay in effect until they change.
+    static func useOldValues() {
+        if let old = defaults.persistentDomain(forName: "dev.opendle.studiorecorder") {
+            defaults.register(defaults: old)
+        }
+    }
+
+    /// Returns true the first time for KEY: macOS then shows its own prompt.
+    static func isFirstRequest(_ key: String) -> Bool {
+        defer { defaults.set(true, forKey: "requested.\(key)") }
+        return !defaults.bool(forKey: "requested.\(key)")
+    }
+
     static var nextShortcut: Shortcut {
         get { decode("shortcut.next") ?? .defaultNext }
         set { encode(newValue, "shortcut.next") }
@@ -136,22 +149,35 @@ struct SourceMemory: Codable, Equatable {
     let displayID: UInt32?
 }
 
-/// Folders of the app. `STUDIORECORDER_SANDBOX=DIR` puts the takes and
-/// their records in DIR and turns uploads off: for checks by agents.
+/// Folders of the app. `SCENESRECORDER_SANDBOX=DIR` puts the takes and
+/// their records in DIR and turns uploads off: for checks by agents. The
+/// name from before the rename also works, so that it never sends a test take.
 enum Folders {
-    static let sandbox: URL? = ProcessInfo.processInfo.environment["STUDIORECORDER_SANDBOX"]
+    private static let environment = ProcessInfo.processInfo.environment
+    static let sandbox: URL? = (environment["SCENESRECORDER_SANDBOX"] ?? environment["STUDIORECORDER_SANDBOX"])
         .map { URL(fileURLWithPath: $0, isDirectory: true) }
 
     static var recordings: URL {
         if let sandbox { return ensure(sandbox.appendingPathComponent("Recordings", isDirectory: true)) }
-        let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
-        return ensure(movies.appendingPathComponent("Studio Recorder", isDirectory: true))
+        return folder(in: .moviesDirectory)
     }
 
     static var support: URL {
         if let sandbox { return ensure(sandbox.appendingPathComponent("Support", isDirectory: true)) }
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return ensure(base.appendingPathComponent("Studio Recorder", isDirectory: true))
+        return folder(in: .applicationSupportDirectory)
+    }
+
+    /// Takes from before the rename move to the new folder, or stay in use
+    /// in the old one when the move fails.
+    private static func folder(in place: FileManager.SearchPathDirectory) -> URL {
+        let files = FileManager.default
+        let base = files.urls(for: place, in: .userDomainMask)[0]
+        let url = base.appendingPathComponent("ScenesRecorder", isDirectory: true)
+        let old = base.appendingPathComponent("Studio Recorder", isDirectory: true)
+        if !files.fileExists(atPath: url.path), files.fileExists(atPath: old.path) {
+            guard (try? files.moveItem(at: old, to: url)) != nil else { return old }
+        }
+        return ensure(url)
     }
 
     private static func ensure(_ url: URL) -> URL {

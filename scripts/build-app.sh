@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Build "build/Studio Recorder.app" and sign it.
+# Build "build/ScenesRecorder.app" and sign it.
 #
 #   scripts/build-app.sh            release build, signed
 #   scripts/build-app.sh --install  also copy it to /Applications and open it
@@ -13,13 +13,14 @@ archs=()
 if [[ "${1:-}" == "--universal" ]]; then
   archs=(--arch arm64 --arch x86_64)
 fi
-swift build -c release --product StudioRecorder -Xswiftc -warnings-as-errors "${archs[@]}"
+swift build -c release --product ScenesRecorder -Xswiftc -warnings-as-errors "${archs[@]}"
 bin=$(swift build -c release --show-bin-path "${archs[@]}")
 
-app="build/Studio Recorder.app"
+app="build/ScenesRecorder.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/StudioRecorder" "$app/Contents/MacOS/StudioRecorder"
+# Debug entries hold the source paths of this Mac.
+strip -S -o "$app/Contents/MacOS/ScenesRecorder" "$bin/ScenesRecorder"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/"
 
@@ -40,17 +41,17 @@ if [[ "$identity" == "Developer ID Application:"* ]]; then
   timestamp=--timestamp
 fi
 codesign --force --options runtime "$timestamp" \
-  --entitlements Resources/StudioRecorder.entitlements \
+  --entitlements Resources/ScenesRecorder.entitlements \
   --sign "${identity:--}" "$app"
 codesign --verify --strict "$app"
 echo "Built $app ($version, signed: ${identity:-ad hoc})"
 
 if [[ "${1:-}" == "--install" ]]; then
-  if pgrep -x StudioRecorder >/dev/null; then
-    echo "Quit Studio Recorder before you install the app." >&2
+  if pgrep -x ScenesRecorder >/dev/null; then
+    echo "Quit ScenesRecorder before you install the app." >&2
     exit 1
   fi
-  rm -rf "/Applications/Studio Recorder.app"
+  rm -rf "/Applications/ScenesRecorder.app"
   cp -R "$app" /Applications/
-  open "/Applications/Studio Recorder.app"
+  open "/Applications/ScenesRecorder.app"
 fi

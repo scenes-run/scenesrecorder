@@ -128,7 +128,7 @@ extension StudioClient {
             items += page.items
             guard let cursor = page.next_cursor, !cursor.isEmpty, !page.items.isEmpty else { return items }
             guard seen.insert(cursor).inserted else {
-                throw StudioError("Studio repeated a page of revisions.", retryable: true)
+                throw StudioError("Scenes.run repeated a page of revisions.", retryable: true)
             }
             query["cursor"] = cursor
         }

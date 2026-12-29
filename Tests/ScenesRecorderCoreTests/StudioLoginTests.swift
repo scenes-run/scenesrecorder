@@ -3,7 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import Testing
-@testable import StudioRecorderCore
+@testable import ScenesRecorderCore
 
 private func fields(_ request: URLRequest) throws -> [String: String] {
     let data = try #require(request.httpBody)

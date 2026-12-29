@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
 import Observation
-import StudioRecorderCore
+@preconcurrency import ScreenCaptureKit
+import ScenesRecorderCore
 
 /// One recording session: a script, a source, one take per line. Between
 /// lines the session waits on the next line until the shortcut starts it.
@@ -40,6 +41,8 @@ final class Session {
     private var closeTask: Task<Void, Never>?
     private var operation: Task<Void, Never>?
     private var ending = false
+    /// Why the running take does not show only its window: it stays on this Mac.
+    private var takeProblem: String?
 
     /// The state of each line from the shots of Studio when the session started.
     private var shotStates: [LineState]
@@ -111,9 +114,26 @@ final class Session {
 
     /// Look again at the source window: a take records its area on screen.
     private func checkSource() {
-        let problem = source.window.flatMap(WindowSizer.problem(with:))
+        if takeStart != nil, let window = source.window {
+            checkTake(of: window)
+            return
+        }
+        let problem = source.window.flatMap { WindowSizer.problem(with: $0) }
         if problem == nil, let old = sourceProblem, error == old { error = nil }
         sourceProblem = problem
+    }
+
+    /// A take that shows other apps never goes to Studio on its own. When its
+    /// window is gone, it stops at once.
+    private func checkTake(of window: SCWindow) {
+        sourceProblem = WindowSizer.problem(with: window, duringTake: true)
+        guard let problem = sourceProblem else { return }
+        takeProblem = takeProblem ?? problem
+        if !WindowSizer.isOnScreen(window) {
+            closeTask?.cancel()
+            phase = .saving
+            run { await self.stopTake() }
+        }
     }
 
     /// Record another window or display, or apply a new video height.
@@ -281,6 +301,7 @@ final class Session {
             error = "No microphone is connected."
             return
         }
+        takeProblem = nil
         let number = store.nextTakeNumber(project: project.id, line: line.code)
         let stamp = Session.stampFormatter.string(from: Date())
         let fileName = "\(project.slug)/\(line.code)-t\(String(format: "%02d", number))-\(stamp).mp4"
@@ -297,6 +318,7 @@ final class Session {
             let since = Date()
             takeSince = since
             phase = .recording(since: since)
+            store.started(take.id, recipe: recipe(for: line, take: take, durationS: 0))
         } catch {
             store.discard(take.id)
             self.take = nil
@@ -310,6 +332,9 @@ final class Session {
     private func stopTake(hold: String? = nil) async {
         guard let take, let line else { return }
         closeTask?.cancel()
+        if let window = source.window {
+            takeProblem = takeProblem ?? WindowSizer.problem(with: window, duringTake: true)
+        }
         let expectsVoice = engine.takeMicrophone != nil
         let since = takeSince ?? take.createdAt
         var failure: String?
@@ -321,12 +346,13 @@ final class Session {
         let duration = Date().timeIntervalSince(since)
         let lostVoice = expectsVoice && engine.takeMicrophone == nil
         store.finish(take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil, recipe: recipe(for: line, take: take, durationS: duration))
-        if let reason = hold ?? failure { store.hold(take.id, reason: reason) }
+        let problem = failure ?? takeProblem
+        if let reason = hold ?? problem { store.hold(take.id, reason: reason) }
         self.take = nil
         takeSince = nil
-        if let failure {
+        if let problem {
             phase = .ready
-            error = failure
+            error = "\(line.code) did not upload. \(problem)"
         } else if hold == nil {
             advance()
             if lostVoice { error = "\(line.code) has no sound from the microphone." }
@@ -413,7 +439,7 @@ final class Session {
                 "schema": "studiorecorder.recipe/v1",
                 "kind": "capture",
                 "provider": "studiorecorder",
-                "tool": ["name": "Studio Recorder", "version": version],
+                "tool": ["name": "ScenesRecorder", "version": version],
                 "plan": plan,
                 "settings": [
                     "source": sourceInfo,

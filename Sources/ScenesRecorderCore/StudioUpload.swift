@@ -167,7 +167,7 @@ extension StudioClient {
         let session = try decode(UploadSession.self, from: response)
         let path = session.uploadPath
         guard path.wholeMatch(of: #/\/api\/v1\/media\/uploads\/[A-Za-z0-9_-]+/#) != nil, session.partBytes > 0
-        else { throw StudioError("Studio sent an invalid upload session.") }
+        else { throw StudioError("Scenes.run sent an invalid upload session.") }
         let partSize = min(session.partBytes, 8 * 1024 * 1024)
         var offset = 0
         var failures = 0
@@ -209,7 +209,7 @@ extension StudioClient {
             let received = try decode(Progress.self, from: answer).received
             guard answer.status == 202, received < size,
                   received == offset + count || (probe && received == offset)
-            else { throw StudioError("Studio returned an invalid upload offset.") }
+            else { throw StudioError("Scenes.run returned an invalid upload offset.") }
             probe = false
             if received > offset {
                 failures = 0

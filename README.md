@@ -1,13 +1,16 @@
-# Studio Recorder
+# ScenesRecorder
 
-Record a screen demo one line at a time on macOS 15 or later. Studio Recorder
+Record a screen demo one line at a time on macOS 15 or later. ScenesRecorder
 shows a timed script in a floating window. It sends each finished take to
 its shot in [Scenes.run](https://app.scenes.run) for review.
+
+The app was Studio Recorder before. The repository and the installer keep
+that name for now.
 
 ## Start
 
 1. Open `StudioRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
-   Drag **Studio Recorder** to **Applications** and open it.
+   Drag **ScenesRecorder** to **Applications** and open it.
 2. Select **Sign In with Scenes.run**. In the browser, select your workspace
    and approve **Writer** with **Production only** access. This lets the app
    read scripts and create shots and takes. This access also permits other
@@ -79,13 +82,14 @@ and when.
 A line is **Approved** or **In review** when a shot with an approved or
 in-review take names its line ID in its code, beat label, or title (also a
 range such as `B2-L1–B2-L4`). For example, `S01` with the beat label
-`B1-L1 + B1-L2` covers two lines. A take of this Mac on its way to Studio,
-or uploaded after the last read of the shots, also puts its line in review.
-For the other takes, Studio decides: a rejected take opens its line again. The strip shows these lines in green and amber,
-and the line shows a badge. By default, the recorder skips them when it moves
+`B1-L1 + B1-L2` covers two lines. A take of this Mac on its way to
+Scenes.run, or uploaded after the last read of the shots, also puts its line
+in review. For the other takes, Scenes.run decides: a rejected take opens its
+line again. The strip shows these lines in green and amber, and the line
+shows a badge. By default, the recorder skips them when it moves
 to the next line; **Skip Approved and In Review** in the `…` menu turns this
 off. The arrows and the strip still open any line. The recorder reads the
-shots when you select the project; **Sync with Studio** in the takes menu
+shots when you select the project; **Sync with Scenes.run** in the takes menu
 (cloud button) reads them again, for example after an approval.
 
 ### Picture and sound
@@ -96,6 +100,8 @@ menus and pop-ups of the recorded app. The recorder brings the window to the
 front at the start of the session and of each take, and follows a new
 window position or size before each take. When the window is hidden, or
 another window covers it, a red line tells it, and a take does not start.
+When this occurs during a take, the take stays on this Mac. A take stops when
+its window closes.
 
 ### Microphone
 
@@ -117,7 +123,7 @@ clock as the picture:
 | `0:a:0` | System | AAC stereo |
 | `0:a:1` | Microphone, only when it is on | AAC mono |
 
-The microphone track is off by default in the file, so players and Studio
+The microphone track is off by default in the file, so players and Scenes.run
 play only the system sound. The recipe lists the tracks in `settings.audio`.
 To get the voice, with its times equal to the times of the take:
 
@@ -128,12 +134,12 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
 ### Takes and uploads
 
 - Each take is an MP4 file (H.264, or HEVC in Settings, up to 60 fps, AAC
-  sound) in `~/Movies/Studio Recorder/<project>/`.
-- `~/Library/Application Support/Studio Recorder/takes.json` keeps the state
+  sound) in `~/Movies/ScenesRecorder/<project>/`.
+- `~/Library/Application Support/ScenesRecorder/takes.json` keeps the state
   of each take. The upload queue sends one take at a time and tries again
   after a failure (10 s, then up to 10 min).
-- The app uses the Studio upload API. It sends parts of at most 8 MiB,
-  below the 100 MB request limit. If a part fails, the app asks Studio how
+- The app uses the Scenes.run upload API. It sends parts of at most 8 MiB,
+  below the 100 MB request limit. If a part fails, the app asks Scenes.run how
   many bytes it received. A new attempt can reuse a complete video with the
   same SHA-256. The take ID prevents a second revision on a retry.
 - The app sends a queued take only for the user and workspace that recorded
@@ -141,12 +147,13 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
   and select **Upload…** on that take.
 - The shot of a line has the line ID as its code (`B1-L3`, else `L03`).
   The recorder makes the shot when it does not exist (with `shot_audio:
-  model`, so that Studio keeps the sound of the take), and never changes an
+  model`, so that Scenes.run keeps the sound of the take), and never changes an
   existing shot. It adds the `shots` stage when the project has none.
-- A take that stopped before its end (quit, closed window) stays on disk with
-  a warning in the takes list. It goes to Studio only when you push **Retry**.
-- Studio takes files of up to 5 GiB: about 18 minutes at 4K, 60 fps, H.264.
-- A file stays on disk for 7 days after Studio holds it.
+- A take that stopped before its end (quit, closed window, crash) stays on disk
+  with a warning in the takes list. It goes to Scenes.run only when you push
+  **Retry**. After a crash, the file plays up to the last 2 seconds.
+- Scenes.run takes files of up to 5 GiB: about 18 minutes at 4K, 60 fps, H.264.
+- A file stays on disk for 7 days after Scenes.run holds it.
 
 The revision recipe (`studiorecorder.recipe/v1`, kind `capture`) records the
 line, the planned and recorded durations, the sentence times, the timeline
@@ -163,7 +170,7 @@ repository and run these commands in its directory.
 ```sh
 scripts/check.sh
 scripts/build-app.sh
-open "build/Studio Recorder.app"
+open "build/ScenesRecorder.app"
 ```
 
 The build selects a Developer ID Application or Apple Development certificate
@@ -172,12 +179,12 @@ to select a certificate. A stable signature helps macOS keep permissions
 after an update. To install a local build, quit the app and run
 `scripts/build-app.sh --install`.
 
-- `Sources/StudioRecorderCore` contains the parser, timing, take state, OAuth
-  and Studio API client. On Linux, `scripts/check.sh` builds and tests this
+- `Sources/ScenesRecorderCore` contains the parser, timing, take state, OAuth
+  and Scenes.run API client. On Linux, `scripts/check.sh` builds and tests this
   target with Swift Crypto in place of CryptoKit.
-- `Sources/StudioRecorder` contains the SwiftUI app, ScreenCaptureKit capture,
+- `Sources/ScenesRecorder` contains the SwiftUI app, ScreenCaptureKit capture,
   shortcuts, browser and keychain access, and the upload queue.
-- Set `STUDIORECORDER_SANDBOX` to a test directory to keep test recordings
+- Set `SCENESRECORDER_SANDBOX` to a test directory to keep test recordings
   separate and disable uploads. See [AGENTS.md](AGENTS.md) for capture checks.
 
 ## Release
@@ -186,8 +193,8 @@ Run the checks on a Mac. Set `SIGN_IDENTITY` to the full name of the
 Developer ID Application certificate and `NOTARY_PROFILE` to a saved
 `notarytool` keychain profile. Run `scripts/notarize.sh`. It builds for
 Apple silicon and Intel, signs the app and disk image, submits both to Apple,
-and attaches and checks the tickets. The release file is
-`build/StudioRecorder.dmg`.
+and attaches and checks the tickets. The release files are
+`build/StudioRecorder.dmg` and its checksum.
 
 ## License
 

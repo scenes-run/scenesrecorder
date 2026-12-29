@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 @MainActor
-enum StudioRecorderApp {
+enum ScenesRecorderApp {
     static func main() {
         let arguments = CommandLine.arguments.dropFirst()
         if arguments.first == "--selftest" {
@@ -27,12 +27,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: AppModel?
 
     func applicationDidFinishLaunching(_: Notification) {
+        Settings.useOldValues()
         let model = AppModel()
         self.model = model
         NSApp.mainMenu = makeMenu()
 
         let panel = RecorderPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 700),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.titleVisibility = .hidden
@@ -44,15 +45,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         panel.backgroundColor = NSColor(Theme.stage)
         panel.appearance = NSAppearance(named: .darkAqua)
-        panel.minSize = NSSize(width: 320, height: 300)
+        panel.minSize = NSSize(width: 360, height: 300)
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: RootView(model: model))
-        if !panel.setFrameUsingName("StudioRecorderPanel") {
+        if !panel.setFrameUsingName("ScenesRecorderPanel") {
             if let screen = NSScreen.main?.visibleFrame {
-                panel.setFrameOrigin(NSPoint(x: screen.maxX - 420, y: screen.maxY - 620))
+                panel.setFrameOrigin(NSPoint(x: screen.maxX - 420, y: screen.maxY - 720))
             }
         }
-        panel.setFrameAutosaveName("StudioRecorderPanel")
+        panel.setFrameAutosaveName("ScenesRecorderPanel")
         panel.makeKeyAndOrderFront(nil)
         self.panel = panel
         NSApp.activate()
@@ -85,13 +86,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Studio Recorder", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About ScenesRecorder", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         let settings = appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Studio Recorder", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Quit Studio Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Hide ScenesRecorder", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit ScenesRecorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 

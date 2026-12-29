@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Observation
-import StudioRecorderCore
+import ScenesRecorderCore
 
 /// The state of the app: the setup choices, then the running session.
 @MainActor
@@ -22,6 +22,8 @@ final class AppModel {
     private var connection: StudioSession?
     var account: StudioAccount?
     var connecting = false
+    /// The sign-in that waits for the browser.
+    private(set) var browserLogin: Task<StudioCredentials, Error>?
     var loginError: String?
     var restoreFailed = false
 
@@ -49,6 +51,7 @@ final class AppModel {
     var starting = false
     var showSettings = false
     var showTakes = false
+    var showSource = false
     var syncing = false
     var syncError: String?
 
@@ -79,7 +82,11 @@ final class AppModel {
                 guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0 is RecorderPanel }) else {
                     throw StudioError("Open the recorder window to sign in.")
                 }
-                credentials = try await BrowserLogin(window: window).signIn()
+                let login = Task { try await BrowserLogin(window: window).signIn() }
+                browserLogin = login
+                defer { browserLogin = nil }
+                credentials = try await login.value
+                NSApp.activate()
                 try RecorderKeychain.save(credentials)
             } else {
                 guard let saved = try RecorderKeychain.read() else { return }
@@ -101,6 +108,14 @@ final class AppModel {
                 loginError = error.localizedDescription
             }
         }
+    }
+
+    func cancelSignIn() { browserLogin?.cancel() }
+
+    /// Replace a connection that cannot upload.
+    func signInAgain() async {
+        await signOut()
+        await connect(interactive: true)
     }
 
     func signOut() async {
@@ -322,7 +337,7 @@ final class AppModel {
     }
 
     private func lineStates(for lines: [LinePlan]) -> [LineState] {
-        StudioRecorderCore.lineStates(lines: lines, shots: bundle.value?.shots ?? [])
+        ScenesRecorderCore.lineStates(lines: lines, shots: bundle.value?.shots ?? [])
     }
 
     // MARK: Microphone
@@ -372,11 +387,11 @@ final class AppModel {
         }
     }
 
-    /// `STUDIORECORDER_AUTOSTART=1` starts a session at launch, and
+    /// `SCENESRECORDER_AUTOSTART=1` starts a session at launch, and
     /// `=record` also starts the first take, `=flow` also stops it early:
     /// for checks by agents.
     func autostartIfAsked() async {
-        guard let mode = ProcessInfo.processInfo.environment["STUDIORECORDER_AUTOSTART"], session == nil else { return }
+        guard let mode = ProcessInfo.processInfo.environment["SCENESRECORDER_AUTOSTART"], session == nil else { return }
         while case .loading = bundle { try? await Task.sleep(for: .milliseconds(100)) }
         await start()
         if mode == "record" || mode == "flow" {

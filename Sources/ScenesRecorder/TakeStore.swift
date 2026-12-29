@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
-import StudioRecorderCore
+import ScenesRecorderCore
 
 /// Every take, kept in `takes.json`. A file stays on disk until Studio holds
 /// it; uploaded files are removed after `keepUploadedDays`.
@@ -94,6 +94,12 @@ final class TakeStore {
         recipes[take.id] = recipe
         writeRecipe(take.id, recipe)
         save()
+    }
+
+    /// The take records now: keep its real tracks and frame for a recovery.
+    func started(_ id: UUID, recipe: [String: Any]) {
+        recipes[id] = recipe
+        writeRecipe(id, recipe)
     }
 
     /// The file of TAKE is complete: queue it for upload.
@@ -258,6 +264,26 @@ final class TakeStore {
             return
         }
         takes = recoverTakes(stored) { FileManager.default.fileExists(atPath: self.url(of: $0).path) }
+        for take in takes where take.status == .refused && take.durationS == 0 {
+            Task { await measure(take) }
+        }
+    }
+
+    /// Read the length of a take that never finished from its file.
+    private func measure(_ take: Take) async {
+        guard let duration = try? await AVURLAsset(url: url(of: take)).load(.duration).seconds, duration > 0,
+              var record = readRecipe(take.id), var recipe = record["recipe"] as? [String: Any],
+              var plan = recipe["plan"] as? [String: Any]
+        else { return }
+        plan["recorded_s"] = (duration * 1000).rounded() / 1000
+        recipe["plan"] = plan
+        record["recipe"] = recipe
+        writeRecipe(take.id, record)
+        let audio = (recipe["settings"] as? [String: Any])?["audio"] as? [Any]
+        update(take.id) {
+            $0.durationS = duration
+            $0.hasVoice = (audio?.count ?? 1) > 1
+        }
     }
 
     private func save() {

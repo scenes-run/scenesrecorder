@@ -1,4 +1,4 @@
-import StudioRecorderCore
+import ScenesRecorderCore
 import SwiftUI
 
 /// The takes of all sessions, the ones that still need an upload first.
@@ -67,7 +67,7 @@ private struct SyncButton: View {
             ProgressView().controlSize(.small).frame(width: 28, height: 26)
         } else {
             BarButton(
-                symbol: "arrow.triangle.2.circlepath", label: "Sync with Studio",
+                symbol: "arrow.triangle.2.circlepath", label: "Sync with Scenes.run",
                 tint: model.syncError == nil ? Theme.muted : Theme.record
             ) {
                 Task { await model.syncStudio() }

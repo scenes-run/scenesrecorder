@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "StudioRecorder",
+    name: "ScenesRecorder",
     platforms: [.macOS(.v15)],
     targets: [
-        .target(name: "StudioRecorderCore"),
-        .testTarget(name: "StudioRecorderCoreTests", dependencies: ["StudioRecorderCore"]),
+        .target(name: "ScenesRecorderCore"),
+        .testTarget(name: "ScenesRecorderCoreTests", dependencies: ["ScenesRecorderCore"]),
     ]
 )
 
 #if os(macOS)
-package.products.append(.executable(name: "StudioRecorder", targets: ["StudioRecorder"]))
-package.targets.append(.executableTarget(name: "StudioRecorder", dependencies: ["StudioRecorderCore"]))
+package.products.append(.executable(name: "ScenesRecorder", targets: ["ScenesRecorder"]))
+package.targets.append(.executableTarget(name: "ScenesRecorder", dependencies: ["ScenesRecorderCore"]))
 #else
 // The portable tests use the same SHA-256 API as CryptoKit on the Mac.
 package.dependencies.append(.package(url: "https://github.com/apple/swift-crypto.git", exact: "3.12.3"))

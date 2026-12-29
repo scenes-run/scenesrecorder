@@ -1,4 +1,4 @@
-import StudioRecorderCore
+import ScenesRecorderCore
 import SwiftUI
 
 struct SetupView: View {
@@ -42,12 +42,22 @@ struct SetupView: View {
                 .resizable()
                 .frame(width: 80, height: 80)
                 .accessibilityHidden(true)
-            Text("Studio Recorder").stageText(19, weight: .semibold)
+            Text("ScenesRecorder").stageText(19, weight: .semibold)
             if model.connecting {
                 ProgressView().controlSize(.small)
+                if model.browserLogin != nil {
+                    Button("Cancel") { model.cancelSignIn() }
+                        .buttonStyle(QuietButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                }
             } else if let account = model.account {
-                Text("Writer access is required to upload takes to \(account.workspace).")
+                Text("Takes for \(account.workspace) need Writer access.")
                     .stageText(12, color: Theme.muted)
+                Button { Task { await model.signInAgain() } } label: {
+                    Label("Sign In Again", systemImage: "arrow.up.right")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
                 Button("Sign Out") { Task { await model.signOut() } }
                     .buttonStyle(QuietButtonStyle())
             } else {
@@ -203,8 +213,12 @@ private struct ScriptField: View {
             FieldMenu(title: model.project?.title ?? "Project") {
                 let recording = projects.filter { $0.kind == "custom" }
                 let other = projects.filter { $0.kind != "custom" }
-                Section("Custom") { items(recording) }
-                Section("Other") { items(other) }
+                if recording.isEmpty || other.isEmpty {
+                    items(projects)
+                } else {
+                    Section("Custom") { items(recording) }
+                    Section("Other") { items(other) }
+                }
             }
         }
     }
@@ -233,8 +247,13 @@ private struct ScriptField: View {
                     FieldMenu(title: script.label, detail: "v\(script.version)", dot: statusColor(script.status)) {
                         scriptItems
                     }
+                } else if bundle.scripts.isEmpty {
+                    Button { model.openScriptFile() } label: {
+                        Label("Open Script File…", systemImage: "doc.text")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(filled: false))
                 } else {
-                    FieldMenu(title: bundle.scripts.isEmpty ? "No script" : "Script") { scriptItems }
+                    FieldMenu(title: "Script") { scriptItems }
                 }
             }
         }
@@ -269,7 +288,7 @@ private struct ScriptField: View {
             .labelStyle(CompactLabel())
             .padding(.leading, 2)
             .padding(.top, 2)
-        } else if model.bundle.value != nil || model.localScript != nil {
+        } else if model.script != nil || model.localScript != nil {
             Text("No timed lines").stageText(11.5, color: Theme.faint).padding(.leading, 2)
         }
     }

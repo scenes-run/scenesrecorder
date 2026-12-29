@@ -1,5 +1,5 @@
 import Carbon.HIToolbox
-import StudioRecorderCore
+import ScenesRecorderCore
 import SwiftUI
 
 /// Over this many seconds past the slot, the clock turns red.
@@ -43,7 +43,7 @@ private struct SessionBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StatusPill(session: session)
+            StatusPill(session: session).fixedSize()
             VStack(alignment: .leading, spacing: 0) {
                 Text(session.scriptTitle).stageText(11.5, weight: .semibold).lineLimit(1)
                 Text(session.project.title).stageText(10, color: Theme.faint).lineLimit(1)
@@ -111,11 +111,10 @@ private struct StatusPill: View {
 private struct SourceButton: View {
     @Bindable var model: AppModel
     let session: Session
-    @State private var open = false
     @State private var hover = false
 
     var body: some View {
-        Button { open.toggle() } label: {
+        Button { model.showSource.toggle() } label: {
             HStack(spacing: 5) {
                 SourceIcon(source: session.source).scaleEffect(0.8).frame(width: 15, height: 15)
                 if let size = model.sourceFrame?.size {
@@ -137,7 +136,7 @@ private struct SourceButton: View {
         .help(session.source.subtitle.isEmpty ? session.source.title : "\(session.source.title) · \(session.source.subtitle)")
         .disabled(session.isBusy)
         .onHover { hover = $0 }
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .popover(isPresented: $model.showSource, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 FrameField(model: model)
                     .padding(14)
@@ -146,7 +145,7 @@ private struct SourceButton: View {
                 SourcePicker(model: model, current: session.source) { source in
                     model.choose(source)
                     session.changeSource(source)
-                    open = false
+                    model.showSource = false
                 }
             }
             .frame(width: 520)
@@ -165,12 +164,14 @@ struct TakesButton: View {
         let store = model.store
         let failed = store.failedCount + store.unpaired(project: model.project?.id).count
         let waiting = store.outstanding.count
+        // The connection ended during a session: the uploads wait.
+        let alert = failed > 0 || model.loginError != nil
         BarButton(
-            symbol: failed > 0 ? "exclamationmark.icloud" : (waiting > 0 ? "icloud.and.arrow.up" : "checkmark.icloud"),
+            symbol: alert ? "exclamationmark.icloud" : (waiting > 0 ? "icloud.and.arrow.up" : "checkmark.icloud"),
             label: "Takes",
-            tint: failed > 0 ? Theme.record : Theme.muted,
+            tint: alert ? Theme.record : Theme.muted,
             badge: failed > 0 ? failed : waiting,
-            badgeColor: failed > 0 ? Theme.record : Theme.accent
+            badgeColor: alert ? Theme.record : Theme.accent
         ) { model.showTakes.toggle() }
             .popover(isPresented: $model.showTakes, arrowEdge: .bottom) {
                 TakesView(model: model)
@@ -648,6 +649,12 @@ private struct SessionKeys: View {
         guard event.window is RecorderPanel,
               event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else { return false }
+        if model.showTakes || model.showSource {
+            guard event.keyCode == kVK_Escape else { return false }
+            model.showTakes = false
+            model.showSource = false
+            return true
+        }
         switch Int(event.keyCode) {
         case kVK_Space, kVK_Return:
             if !event.isARepeat { session.next() }

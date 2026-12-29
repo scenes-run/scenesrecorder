@@ -1,5 +1,5 @@
 import Testing
-@testable import StudioRecorderCore
+@testable import ScenesRecorderCore
 
 @Suite struct AudioInputTests {
     let headset = AudioInput(id: "h", name: "Headset", connection: .bluetooth)

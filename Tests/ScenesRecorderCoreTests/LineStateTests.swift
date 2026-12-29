@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import StudioRecorderCore
+@testable import ScenesRecorderCore
 
 private func lines(_ codes: [String]) -> [LinePlan] {
     let script = codes.map { "### [4s] \($0) — Title\nSay: Words.\nShow: Something." }.joined(separator: "\n\n")

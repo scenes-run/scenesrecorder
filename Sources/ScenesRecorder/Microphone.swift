@@ -2,7 +2,7 @@ import AVFoundation
 import AppKit
 import CoreAudio
 import Observation
-import StudioRecorderCore
+import ScenesRecorderCore
 
 /// The microphone of the takes: off, or one input device.
 @MainActor

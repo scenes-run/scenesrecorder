@@ -98,14 +98,14 @@ public struct StudioClient: Sendable {
         guard path.hasPrefix("/api/v1/"),
               var components = URLComponents(string: origin.absoluteString + path),
               components.query == nil, components.fragment == nil
-        else { throw StudioError("Invalid Studio API path.") }
+        else { throw StudioError("Invalid Scenes.run address.") }
         let items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
             + include.map { URLQueryItem(name: "include", value: $0) }
         if !items.isEmpty {
             components.queryItems = items
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
-        guard let url = components.url else { throw StudioError("Invalid Studio URL.") }
+        guard let url = components.url else { throw StudioError("Invalid Scenes.run address.") }
         var request = URLRequest(url: url, timeoutInterval: method == "PUT" ? 300 : 120)
         request.httpMethod = method
         request.httpBody = body

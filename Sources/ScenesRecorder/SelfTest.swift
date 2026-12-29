@@ -1,7 +1,7 @@
 import AppKit
 import AVFoundation
 
-/// `StudioRecorder --selftest [app name]`: records two short takes of one
+/// `ScenesRecorder --selftest [app name]`: records two short takes of one
 /// window on one stream and checks the files. Run it from a terminal that
 /// has Screen Recording access. `--mic` also records the microphone.
 @MainActor
@@ -30,7 +30,7 @@ enum SelfTest {
             let engine = CaptureEngine(microphone: microphone)
             try await engine.prepare(source: source)
             print("output: \(engine.outputSize)")
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studiorecorder-selftest")
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("scenesrecorder-selftest")
             try? FileManager.default.removeItem(at: folder)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var failed = false

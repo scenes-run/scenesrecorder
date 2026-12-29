@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import StudioRecorderCore
+@testable import ScenesRecorderCore
 
 private let tableScript = """
 | Line ID | Duration | What to Say (Spoken) | What to Show on Screen |
