@@ -8,14 +8,74 @@ struct SetupView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
+                if let account = model.account {
+                    Button { model.showSettings = true } label: {
+                        Label(account.workspace, systemImage: "person.crop.circle")
+                            .stageText(11.5, weight: .medium, color: Theme.muted)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .help(account.user)
+                }
                 Spacer()
-                TakesButton(model: model)
+                if model.account?.canUpload == true { TakesButton(model: model) }
                 BarButton(symbol: "gearshape", label: "Settings") { model.showSettings = true }
             }
             .padding(.leading, 78)
             .padding(.trailing, 10)
             .frame(height: 40)
 
+            if model.account?.canUpload == true {
+                recordingSetup
+            } else {
+                signIn
+            }
+        }
+        .task {
+            if model.account == nil && model.loginError == nil { await model.connect() }
+        }
+    }
+
+    private var signIn: some View {
+        VStack(spacing: 16) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 80, height: 80)
+                .accessibilityHidden(true)
+            Text("Studio Recorder").stageText(19, weight: .semibold)
+            if model.connecting {
+                ProgressView().controlSize(.small)
+            } else if let account = model.account {
+                Text("Writer access is required to upload takes to \(account.workspace).")
+                    .stageText(12, color: Theme.muted)
+                Button("Sign Out") { Task { await model.signOut() } }
+                    .buttonStyle(QuietButtonStyle())
+            } else {
+                if let message = model.loginError {
+                    Text(message).stageText(12, color: Theme.muted)
+                }
+                Button {
+                    Task { await model.connect(interactive: !model.restoreFailed) }
+                } label: {
+                    Label(model.restoreFailed ? "Try Again" : "Sign In with Scenes.run",
+                          systemImage: model.restoreFailed ? "arrow.clockwise" : "arrow.up.right")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                if model.restoreFailed {
+                    Button("Sign Out") { Task { await model.signOut() } }
+                        .buttonStyle(QuietButtonStyle())
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 250)
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var recordingSetup: some View {
+        VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if !model.screenRecordingAllowed || !model.accessibilityAllowed {
@@ -64,8 +124,7 @@ struct SetupView: View {
             async let projects: Void = model.loadProjects()
             async let sources: Void = model.loadSources()
             _ = await (projects, sources)
-            // The setup view closes when the session starts: not its task.
-            Task { await model.autostartIfAsked() }
+            if !Task.isCancelled { Task { await model.autostartIfAsked() } }
         }
     }
 }
@@ -130,6 +189,16 @@ private struct ScriptField: View {
             placeholder("Projects")
         case .failed(let message):
             failure(message) { Task { await model.loadProjects() } }
+        case .loaded(let projects) where projects.isEmpty:
+            HStack {
+                Text("No projects").stageText(12, color: Theme.muted)
+                Link("Open Scenes.run", destination: URL(string: "https://app.scenes.run")!)
+                    .stageText(12.5, color: Theme.accent)
+                Spacer()
+                BarButton(symbol: "arrow.clockwise", label: "Refresh Projects") {
+                    Task { await model.loadProjects() }
+                }
+            }
         case .loaded(let projects):
             FieldMenu(title: model.project?.title ?? "Project") {
                 let recording = projects.filter { $0.kind == "custom" }

@@ -18,15 +18,15 @@ uploads it to Studio. Read `README.md` first.
   `Sources/StudioRecorderCore/RecordingScript.swift` with its tests.
 - The system sound is always the first audio track of a take, and the
   microphone the second: Studio plays and measures only the first one.
-- Talk to Studio only through `bridge/recorder_bridge.py` and the
-  studiotools client. Each bridge command prints one JSON object.
+- Use the native Studio client in `StudioRecorderCore`. Keep tokens in the
+  keychain and uploads in the workspace of the user who recorded the take.
 
 ## Checks
 
 - Run `scripts/check.sh` before each commit. The Swift build must have no
   warnings.
 - Write tests only for behaviour that matters: timing, take state, upload
-  rules, parser equality.
+  rules, sign-in, parser equality.
 
 ### Check the app without a person
 
@@ -45,9 +45,8 @@ uploads it to Studio. Read `README.md` first.
 - Take window pictures with `screencapture -o -l <window id>`.
 - Stop a check copy by its PID (`pgrep -f "release/StudioRecorder$"`).
   Never `pkill -x StudioRecorder`: it also closes the installed app.
-- Never run the bridge `upload` command against the real Studio from a check,
-  except into a project that you made for the check and delete after it. Use
-  `"status": "draft"` in the job.
+- Test real uploads only in a project that you create for the check. Set
+  `"status": "draft"` in the job. Delete the test project after the check.
 
 ## Git
 

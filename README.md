@@ -1,9 +1,41 @@
 # Studio Recorder
 
-A macOS screen recorder for the recording scripts of OpenDLE Studio. It shows
-the script like the Studio prompter, in a small floating window, and records
-one take for each line of the script. Each take goes to Studio as a `take`
-revision of the shot of its line.
+Record a screen demo one line at a time on macOS 15 or later. Studio Recorder
+shows a timed script in a floating window. It sends each finished take to
+its shot in [Scenes.run](https://app.scenes.run) for review.
+
+## Start
+
+1. Open `StudioRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
+   Drag **Studio Recorder** to **Applications** and open it.
+2. Select **Sign In with Scenes.run**. In the browser, select your workspace
+   and approve **Writer** with **Production only** access. This lets the app
+   read scripts and create shots and takes. This access also permits other
+   production edits in the workspace.
+3. Allow **Screen Recording**. Allow **Accessibility** for window size changes
+   and shortcuts with `fn`. You can set a shortcut without `fn` in Settings.
+   macOS asks for microphone access when you turn the microphone on.
+
+The app uses OAuth with PKCE. It keeps the connection in the macOS login
+keychain. You need no API key, Python installation, or SDK. To switch
+workspaces, go to setup, select the workspace name, and select **Sign Out**.
+Then sign in again. You can also end the connection in Scenes.run under
+**Settings → Agents**.
+
+## Try a script
+
+Select a project. Open the script menu and select **Open File…** to use a
+Markdown file. For example, save these lines as `demo.md`.
+
+```markdown
+### [5s] B1-L1 — Find a project
+Say: Select the project you want to show.
+Show: Open the project list and select a project.
+
+### [6s] B1-L2 — Open the timeline
+Say: The timeline shows the shots in order.
+Show: Open the timeline and select the first shot.
+```
 
 ## How it works
 
@@ -100,9 +132,13 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
 - `~/Library/Application Support/Studio Recorder/takes.json` keeps the state
   of each take. The upload queue sends one take at a time and tries again
   after a failure (10 s, then up to 10 min).
-- The upload uses the studiotools client: resumable chunks, a SHA-256 check
-  of the stored file, and an idempotency key for each take. A repeat never
-  makes a second revision.
+- The app uses the Studio upload API. It sends parts of at most 8 MiB,
+  below the 100 MB request limit. If a part fails, the app asks Studio how
+  many bytes it received. A new attempt can reuse a complete video with the
+  same SHA-256. The take ID prevents a second revision on a retry.
+- The app sends a queued take only for the user and workspace that recorded
+  it. For an older take with no account, select its project, open **Takes**,
+  and select **Upload…** on that take.
 - The shot of a line has the line ID as its code (`B1-L3`, else `L03`).
   The recorder makes the shot when it does not exist (with `shot_audio:
   model`, so that Studio keeps the sound of the take), and never changes an
@@ -115,37 +151,44 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
 The revision recipe (`studiorecorder.recipe/v1`, kind `capture`) records the
 line, the planned and recorded durations, the sentence times, the timeline
 start, the script revision, the capture settings, and the audio tracks.
+For window capture, this includes the app identifier and window title.
+When the microphone is on, it includes the name of the input device.
 Agents use it to place the voice-over on the takes.
 
-## Install
+## Build from source
 
-Requirements: macOS 15 or later, Xcode command-line tools, `uv`, and the
-studiotools checkout next to this one (`../studiotools`) with the Studio key
-files in `~/.config/studiotools/` (see the studiotools README).
+On a Mac, install Xcode with Swift 6 and the macOS 15 SDK or later. Clone this
+repository and run these commands in its directory.
 
-```bash
-scripts/build-app.sh --install   # builds, signs, copies to /Applications, opens
+```sh
+scripts/check.sh
+scripts/build-app.sh
+open "build/Studio Recorder.app"
 ```
 
-On first use, allow **Screen Recording** and **Accessibility** (for the `fn`
-shortcut and the window size), and **Microphone** when you turn it on. The
-build signs with a stable identity, so macOS keeps the permissions after a
-rebuild. Without Accessibility, set a shortcut without `fn` in Settings.
+The build selects a Developer ID Application or Apple Development certificate
+when available. Otherwise it uses an ad hoc signature. Set `SIGN_IDENTITY`
+to select a certificate. A stable signature helps macOS keep permissions
+after an update. To install a local build, quit the app and run
+`scripts/build-app.sh --install`.
 
-## Development
+- `Sources/StudioRecorderCore` contains the parser, timing, take state, OAuth
+  and Studio API client. On Linux, `scripts/check.sh` builds and tests this
+  target with Swift Crypto in place of CryptoKit.
+- `Sources/StudioRecorder` contains the SwiftUI app, ScreenCaptureKit capture,
+  shortcuts, browser and keychain access, and the upload queue.
+- Set `STUDIORECORDER_SANDBOX` to a test directory to keep test recordings
+  separate and disable uploads. See [AGENTS.md](AGENTS.md) for capture checks.
 
-```bash
-swift build
-swift test
-scripts/check.sh        # all checks: build without warnings, tests, bridge lint and tests
-```
+## Release
 
-- `Sources/StudioRecorderCore`: the script parser (a port of the Studio
-  prompter parser), the line timing, and the take model. No UI.
-- `Sources/StudioRecorder`: the app (SwiftUI in a floating `NSPanel`),
-  ScreenCaptureKit capture, the shortcuts, the take store and its uploads.
-- `bridge/recorder_bridge.py`: the commands that the app runs in the
-  studiotools environment (`whoami`, `projects`, `project`,
-  `upload`). Each prints one JSON object.
+Run the checks on a Mac. Set `SIGN_IDENTITY` to the full name of the
+Developer ID Application certificate and `NOTARY_PROFILE` to a saved
+`notarytool` keychain profile. Run `scripts/notarize.sh`. It builds for
+Apple silicon and Intel, signs the app and disk image, submits both to Apple,
+and attaches and checks the tickets. The release file is
+`build/StudioRecorder.dmg`.
 
-For checks without a person, see `AGENTS.md`.
+## License
+
+[MIT](LICENSE)

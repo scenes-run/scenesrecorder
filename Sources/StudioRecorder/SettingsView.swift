@@ -7,7 +7,6 @@ struct SettingsView: View {
     @State private var microphone = Settings.microphoneShortcut
     @State private var codec = Settings.codec
     @State private var frameRate = Settings.frameRate
-    @State private var studiotools = Settings.studiotoolsURL.path
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -52,15 +51,20 @@ struct SettingsView: View {
                 .onChange(of: codec) { Settings.codec = codec }
                 .onChange(of: frameRate) { Settings.frameRate = frameRate }
             }
-            FieldRow(label: "studiotools") {
-                HStack(spacing: 6) {
-                    Text(studiotools)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.muted)
+            if let account = model.account {
+                FieldRow(label: "Scenes.run") {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.workspace).stageText(12.5, weight: .medium)
+                            Text(account.user).stageText(11.5, color: Theme.muted)
+                        }
                         .lineLimit(1)
-                        .truncationMode(.head)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Choose…") { chooseStudiotools() }.buttonStyle(QuietButtonStyle()).fixedSize()
+                        Spacer()
+                        Button("Sign Out") { Task { await model.signOut() } }
+                            .buttonStyle(QuietButtonStyle())
+                            .fixedSize()
+                            .disabled(model.session != nil || model.starting || model.connecting)
+                    }
                 }
             }
         }
@@ -80,16 +84,6 @@ struct SettingsView: View {
         }
     }
 
-    private func chooseStudiotools() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.directoryURL = Settings.studiotoolsURL
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Settings.studiotoolsURL = url
-        studiotools = url.path
-        Task { await model.loadProjects() }
-    }
 }
 
 /// A keycap button; a click waits for the next key and its modifiers.

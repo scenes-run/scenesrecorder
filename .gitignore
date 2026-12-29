@@ -3,6 +3,7 @@ build/
 *.xcodeproj/
 .swiftpm/
 DerivedData/
-__pycache__/
+# Only the Linux test build resolves external packages.
+/Package.resolved
 .DS_Store
 scratch/

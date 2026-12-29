@@ -7,7 +7,7 @@ struct TakesView: View {
 
     var body: some View {
         let store = model.store
-        let takes = store.takes
+        let takes = (store.currentTakes + store.unpaired(project: model.project?.id))
             .filter { $0.status != .discarded }
             .sorted { a, b in
                 a.isOutstanding != b.isOutstanding ? a.isOutstanding : a.createdAt > b.createdAt
@@ -46,7 +46,7 @@ struct TakesView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(takes) { take in
-                            TakeRow(take: take, store: store)
+                            TakeRow(take: take, model: model)
                         }
                     }
                     .padding(.vertical, 4)
@@ -79,7 +79,9 @@ private struct SyncButton: View {
 
 private struct TakeRow: View {
     let take: Take
-    let store: TakeStore
+    let model: AppModel
+    private var store: TakeStore { model.store }
+    @State private var confirmUpload = false
     @State private var hover = false
 
     private var progress: UploadProgress? { store.uploadingID == take.id ? store.uploadProgress : nil }
@@ -114,6 +116,17 @@ private struct TakeRow: View {
                             .help("\(progress.sent.formatted(.byteCount(style: .file))) of \(progress.total.formatted(.byteCount(style: .file)))")
                     }
                 }
+            }
+            if take.owner == nil {
+                Button("Upload…") { confirmUpload = true }
+                    .buttonStyle(QuietButtonStyle())
+                    .fixedSize()
+                    .alert("Upload this take to \(model.account?.workspace ?? "Scenes.run")?", isPresented: $confirmUpload) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Upload") { store.sendUnpaired(take, project: model.project?.id) }
+                    } message: {
+                        Text("\(model.project?.title ?? take.projectSlug) · \(take.lineCode) · Take \(take.takeNumber)")
+                    }
             }
             if hover {
                 BarButton(symbol: "magnifyingglass", label: "Show in Finder") {

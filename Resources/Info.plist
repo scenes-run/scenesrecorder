@@ -36,7 +36,16 @@
 	<string>Studio Recorder records your voice on its own track when you turn on the microphone.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Studio Recorder resizes the window that you record.</string>
-	<key>StudiotoolsPath</key>
-	<string>__STUDIOTOOLS__</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Scenes.run sign-in</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>dev.opendle.studiorecorder</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

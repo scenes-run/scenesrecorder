@@ -48,21 +48,6 @@ struct WindowSize: Hashable, Codable, Identifiable {
 enum Settings {
     private static var defaults: UserDefaults { .standard }
 
-    static var studiotoolsURL: URL {
-        get {
-            if let path = defaults.string(forKey: "studiotoolsPath"), !path.isEmpty {
-                return URL(fileURLWithPath: path)
-            }
-            if let path = Bundle.main.object(forInfoDictionaryKey: "StudiotoolsPath") as? String {
-                return URL(fileURLWithPath: path)
-            }
-            return URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("studiotools")
-        }
-        set { defaults.set(newValue.path, forKey: "studiotoolsPath") }
-    }
-
     static var nextShortcut: Shortcut {
         get { decode("shortcut.next") ?? .defaultNext }
         set { encode(newValue, "shortcut.next") }

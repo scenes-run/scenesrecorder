@@ -19,6 +19,8 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
     }
 
     public let id: UUID
+    /// Absent on takes from versions without account pairing.
+    public var owner: StudioAccount.Owner?
     public let projectID: String
     public let projectSlug: String
     public let scriptRevisionID: String?
@@ -70,6 +72,10 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
         case .pending, .uploading, .failed, .refused: true
         case .recording, .uploaded, .discarded: false
         }
+    }
+
+    public func isDue(for account: StudioAccount.Owner, at now: Date) -> Bool {
+        owner == account && isDue(at: now)
     }
 
     /// The take is due for an upload attempt at NOW.

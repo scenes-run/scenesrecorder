@@ -12,6 +12,10 @@ final class TakeStore {
     private(set) var uploadingID: UUID?
     /// Nil before the first byte goes to Studio.
     private(set) var uploadProgress: UploadProgress?
+    private var owner: StudioAccount.Owner?
+    private var client: StudioClient?
+    private var uploadTask: Task<Void, Never>?
+    var authorizationEnded: (() -> Void)?
     private let fileURL = Folders.support.appendingPathComponent("takes.json")
     private let keepUploadedDays = 7.0
     private var timer: Timer?
@@ -28,13 +32,46 @@ final class TakeStore {
         pump()
     }
 
+    func connect(_ client: StudioClient, owner: StudioAccount.Owner) {
+        self.client = client
+        self.owner = owner
+        pump()
+    }
+
+    func disconnect() {
+        uploadTask?.cancel()
+        client = nil
+        owner = nil
+    }
+
     // MARK: Queries
 
-    var outstanding: [Take] { takes.filter(\.isOutstanding) }
-    var failedCount: Int { takes.filter { $0.status == .failed || $0.status == .refused }.count }
+    var currentTakes: [Take] {
+        guard let owner else { return [] }
+        return takes.filter { $0.owner == owner }
+    }
+
+    /// Old builds had no account identity. Only offer these in their original project.
+    func unpaired(project: String?) -> [Take] {
+        guard owner != nil else { return [] }
+        return takes.filter { $0.owner == nil && $0.projectID == project && $0.isOutstanding }
+    }
+
+    func sendUnpaired(_ take: Take, project: String?) {
+        guard let owner, unpaired(project: project).contains(take) else { return }
+        update(take.id) {
+            $0.owner = owner
+            $0.status = .pending
+            $0.nextAttemptAt = nil
+        }
+        pump()
+    }
+
+    var outstanding: [Take] { currentTakes.filter(\.isOutstanding) }
+    var failedCount: Int { currentTakes.filter { $0.status == .failed || $0.status == .refused }.count }
 
     func takes(project: String, line: String) -> [Take] {
-        takes.filter { $0.projectID == project && $0.lineCode == line && $0.status != .discarded }
+        currentTakes.filter { $0.projectID == project && $0.lineCode == line && $0.status != .discarded }
     }
 
     func state(of line: LinePlan, project: String, base: LineState, readAt: Date?) -> LineState {
@@ -51,6 +88,8 @@ final class TakeStore {
 
     /// Record a new take with its provisional recipe, before its file exists.
     func add(_ take: Take, recipe: [String: Any]) {
+        var take = take
+        take.owner = owner
         takes.append(take)
         recipes[take.id] = recipe
         writeRecipe(take.id, recipe)
@@ -86,7 +125,7 @@ final class TakeStore {
     }
 
     func retryNow() {
-        for take in takes where take.status == .failed || take.status == .refused {
+        for take in currentTakes where take.status == .failed || take.status == .refused {
             update(take.id) {
                 $0.status = .pending
                 $0.nextAttemptAt = nil
@@ -105,7 +144,8 @@ final class TakeStore {
 
     /// Upload the next due take, one at a time.
     func pump() {
-        guard Folders.sandbox == nil, !working, let take = takes.first(where: { $0.isDue(at: Date()) }) else { return }
+        guard Folders.sandbox == nil, !working, let client, let owner,
+              let take = takes.first(where: { $0.isDue(for: owner, at: Date()) }) else { return }
         working = true
         uploadingID = take.id
         uploadProgress = nil
@@ -113,8 +153,9 @@ final class TakeStore {
             $0.status = .uploading
             $0.lastError = nil
         }
-        Task {
-            await upload(take)
+        uploadTask = Task {
+            await upload(take, client: client)
+            uploadTask = nil
             working = false
             uploadingID = nil
             uploadProgress = nil
@@ -122,33 +163,24 @@ final class TakeStore {
         }
     }
 
-    private func upload(_ take: Take) async {
+    private func upload(_ take: Take, client: StudioClient) async {
         let file = url(of: take)
         guard FileManager.default.fileExists(atPath: file.path) else {
             update(take.id) { $0.fail("The file is missing.", retryable: false) }
             return
         }
-        guard await isPlayable(file) else {
-            update(take.id) { $0.fail("The file is damaged.", retryable: false) }
-            return
-        }
-        let job = Folders.support.appendingPathComponent("jobs/\(take.id.uuidString).json")
         do {
+            let playable = await isPlayable(file)
+            try Task.checkCancellation()
+            guard playable else { throw StudioError("The file is damaged.") }
             // Without its recipe a take would make another revision body:
             // Studio refuses a repeat whose body changed.
             guard let recipe = recipes[take.id] ?? readRecipe(take.id) else {
                 update(take.id) { $0.fail("The take record is missing.", retryable: false) }
                 return
             }
-            try FileManager.default.createDirectory(
-                at: job.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONSerialization.data(withJSONObject: jobBody(take, file: file, recipe: recipe), options: [.sortedKeys])
-                .write(to: job, options: .atomic)
-            // Time for a connection of 0.5 MB/s, and for Studio to store the file.
-            let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            let answer = try await Bridge.current().run(
-                ["upload", "--job", job.path], timeout: 1800 + Double(bytes) / 500_000
-            ) { progress in
+            let job = try JSONSerialization.data(withJSONObject: jobBody(take, file: file, recipe: recipe))
+            let answer = try await client.upload(job: job) { progress in
                 Task { @MainActor in
                     if self.uploadingID == take.id { self.uploadProgress = progress }
                 }
@@ -156,13 +188,23 @@ final class TakeStore {
             update(take.id) {
                 $0.status = .uploaded
                 $0.uploadedAt = Date()
-                $0.revisionID = answer["revision_id"] as? String
-                $0.mediaID = answer["media_id"] as? String
-                $0.sha256 = answer["sha256"] as? String
+                $0.revisionID = answer.revisionID
+                $0.mediaID = answer.mediaID
+                $0.sha256 = answer.sha256
                 $0.lastError = nil
             }
-            try? FileManager.default.removeItem(at: job)
-        } catch let error as BridgeError {
+        } catch let error as StudioError where error.status == 401 {
+            update(take.id) {
+                $0.status = .pending
+                $0.lastError = error.message
+            }
+            if !Task.isCancelled {
+                self.client = nil
+                authorizationEnded?()
+            }
+        } catch is CancellationError {
+            update(take.id) { $0.status = .pending }
+        } catch let error as StudioError {
             update(take.id) { $0.fail(error.message, retryable: error.retryable) }
         } catch {
             update(take.id) { $0.fail(error.localizedDescription, retryable: true) }

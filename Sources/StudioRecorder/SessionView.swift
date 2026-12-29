@@ -163,7 +163,7 @@ struct TakesButton: View {
 
     var body: some View {
         let store = model.store
-        let failed = store.failedCount
+        let failed = store.failedCount + store.unpaired(project: model.project?.id).count
         let waiting = store.outstanding.count
         BarButton(
             symbol: failed > 0 ? "exclamationmark.icloud" : (waiting > 0 ? "icloud.and.arrow.up" : "checkmark.icloud"),
