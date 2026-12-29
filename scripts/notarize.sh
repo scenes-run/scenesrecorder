@@ -17,7 +17,9 @@ app="build/ScenesRecorder.app"
 dmg=build/StudioRecorder.dmg
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/ScenesRecorder"
+for arch in arm64 x86_64; do
+  lipo "$app/Contents/MacOS/ScenesRecorder" -verify_arch "$arch"
+done
 ditto -c -k --keepParent "$app" "$work/app.zip"
 xcrun notarytool submit "$work/app.zip" --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun stapler staple "$app"
