@@ -26,7 +26,11 @@ struct SetupView: View {
             .frame(height: 40)
 
             if model.account?.canUpload == true {
-                recordingSetup
+                if let permission = model.pendingPermission {
+                    PermissionGuide(model: model, permission: permission).id(permission)
+                } else {
+                    recordingSetup
+                }
             } else {
                 signIn
             }
@@ -88,9 +92,6 @@ struct SetupView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if !model.screenRecordingAllowed || !model.accessibilityAllowed {
-                        PermissionRows(model: model)
-                    }
                     ScriptField(model: model)
                     FieldRow(label: "Source") {
                         SourceCard(model: model) { pickingSource = true }
@@ -136,45 +137,6 @@ struct SetupView: View {
             _ = await (projects, sources)
             if !Task.isCancelled { Task { await model.autostartIfAsked() } }
         }
-    }
-}
-
-// MARK: - Permissions
-
-private struct PermissionRows: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        VStack(spacing: 6) {
-            if !model.screenRecordingAllowed {
-                row("Screen Recording", symbol: "rectangle.dashed.badge.record") {
-                    Permissions.requestScreenRecording()
-                }
-            }
-            if !model.accessibilityAllowed {
-                row("Accessibility", symbol: "keyboard") { Permissions.requestAccessibility() }
-            }
-        }
-        .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
-            let before = model.screenRecordingAllowed
-            model.refreshPermissions()
-            if !before, model.screenRecordingAllowed { Task { await model.loadSources() } }
-        }
-    }
-
-    private func row(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Theme.accent).frame(width: 18)
-            Text(title).stageText(12.5, weight: .medium)
-            Spacer()
-            Button("Allow", action: action)
-                .buttonStyle(PrimaryButtonStyle(compact: true))
-                .fixedSize()
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.08)))
     }
 }
 

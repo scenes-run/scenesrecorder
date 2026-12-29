@@ -22,7 +22,7 @@ final class Microphone {
 
     init() { refresh() }
 
-    private static var allowed: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
+    private static var allowed: Bool { Permission.microphone.isAllowed }
 
     /// The device to record now; nil when off or without any device.
     var active: Device? { isOn ? device : nil }
@@ -72,25 +72,24 @@ final class Microphone {
         Settings.microphoneDevice = id
     }
 
-    /// Turn the microphone on or off. The first time, macOS asks the person;
-    /// after a refusal, its privacy settings open.
-    func toggle() async {
+    /// Turn the microphone on or off. The first time, macOS asks the person.
+    /// Returns false when System Settings must allow it first.
+    @discardableResult
+    func toggle() async -> Bool {
         if !isOn {
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .authorized:
                 break
             case .notDetermined:
-                guard await AVCaptureDevice.requestAccess(for: .audio) else { return }
+                guard await AVCaptureDevice.requestAccess(for: .audio) else { return true }
             default:
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                    NSWorkspace.shared.open(url)
-                }
-                return
+                return false
             }
         }
         isOn.toggle()
         Settings.microphone = isOn
         refresh()
+        return true
     }
 }
 

@@ -8,13 +8,15 @@ its shot in [Scenes.run](https://app.scenes.run) for review.
 
 1. Open `ScenesRecorder.dmg` from [Releases](https://github.com/opendle/studiorecorder/releases).
    Drag **ScenesRecorder** to **Applications** and open it.
-2. Select **Sign In with Scenes.run**. In the browser, select your workspace
-   and approve **Writer** with **Production only** access. This lets the app
-   read scripts and create shots and takes. This access also permits other
-   production edits in the workspace.
-3. Allow **Screen Recording**. Allow **Accessibility** for window size changes
-   and shortcuts with `fn`. You can set a shortcut without `fn` in Settings.
-   macOS asks for microphone access when you turn the microphone on.
+2. Select **Sign In with Scenes.run**. In the browser, check the workspace and
+   select **Approve**. The app can read projects and scripts, and add and edit
+   production work. It cannot approve, delete or publish. You need the Writer
+   role in the workspace.
+3. Follow the steps in the app to allow **Screen Recording** (necessary) and
+   **Accessibility** (for shortcuts with `fn` and window size changes). To use
+   the app without Accessibility, select **Not Now** and set a shortcut without
+   `fn` in Settings. macOS asks for microphone access when you turn the
+   microphone on.
 
 The app uses OAuth with PKCE. It keeps the connection in the macOS login
 keychain. To switch workspaces, go to setup, select the workspace name, and

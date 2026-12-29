@@ -6,6 +6,7 @@ import SwiftUI
 enum ScenesRecorderApp {
     static func main() {
         let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == ScreenRecordingCheck.argument { exit(ScreenRecordingCheck.exitCode) }
         if arguments.first == "--selftest" {
             _ = NSApplication.shared
             Task {

@@ -25,7 +25,7 @@ struct SettingsView: View {
                             Label("fn needs Accessibility", systemImage: "exclamationmark.triangle.fill")
                                 .stageText(11.5, color: Theme.accent)
                             Spacer()
-                            Button("Allow") { Permissions.requestAccessibility() }
+                            Button("Allow") { model.need(.accessibility) }
                                 .buttonStyle(PrimaryButtonStyle(compact: true)).fixedSize()
                         }
                     }

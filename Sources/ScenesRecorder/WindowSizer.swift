@@ -5,30 +5,6 @@ import ApplicationServices
 @_silgen_name("_AXUIElementGetWindow")
 private func axWindowID(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
 
-enum Permissions {
-    static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
-    static var accessibility: Bool { AXIsProcessTrusted() }
-
-    static func requestScreenRecording() {
-        let first = Settings.isFirstRequest("screenRecording")
-        if !CGRequestScreenCaptureAccess(), !first {
-            open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-        }
-    }
-
-    static func requestAccessibility() {
-        let key = "AXTrustedCheckOptionPrompt"
-        let first = Settings.isFirstRequest("accessibility")
-        if !AXIsProcessTrustedWithOptions([key: true] as CFDictionary), !first {
-            open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        }
-    }
-
-    private static func open(_ link: String) {
-        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
-    }
-}
-
 enum WindowSizerError: LocalizedError {
     case noAccess, notFound, refused
 
@@ -110,7 +86,7 @@ enum WindowSizer {
     }
 
     static func resize(_ window: SCWindow, to size: CGSize) throws {
-        guard Permissions.accessibility else { throw WindowSizerError.noAccess }
+        guard Permission.accessibility.isAllowed else { throw WindowSizerError.noAccess }
         guard let pid = window.owningApplication?.processID, let element = element(for: window, pid: pid) else {
             throw WindowSizerError.notFound
         }

@@ -44,8 +44,12 @@ final class AppModel {
         didSet { Settings.videoHeight = videoHeight }
     }
 
-    var screenRecordingAllowed = Permissions.screenRecording
-    var accessibilityAllowed = Permissions.accessibility
+    var screenRecordingAllowed = Permission.screenRecording.isAllowed
+    var accessibilityAllowed = Permission.accessibility.isAllowed
+    /// A permission that an action of the person needs.
+    private var neededPermission: Permission?
+    private var skipsAccessibility = Settings.skipsAccessibility
+        || ProcessInfo.processInfo.environment["SCENESRECORDER_AUTOSTART"] != nil
     var session: Session?
     var startError: String?
     var starting = false
@@ -252,12 +256,38 @@ final class AppModel {
 
     // MARK: Sources
 
+    /// The permission to give before the setup.
+    var pendingPermission: Permission? {
+        if !screenRecordingAllowed { return .screenRecording }
+        if let neededPermission { return neededPermission }
+        return accessibilityAllowed || skipsAccessibility ? nil : .accessibility
+    }
+
+    /// Show the steps for PERMISSION. A session keeps its view, so there the
+    /// request goes to macOS directly.
+    func need(_ permission: Permission) {
+        showSettings = false
+        if session == nil { neededPermission = permission } else { permission.request() }
+    }
+
+    func skipPendingPermission() {
+        if pendingPermission == .accessibility {
+            skipsAccessibility = true
+            Settings.skipsAccessibility = true
+        }
+        neededPermission = nil
+    }
+
     func refreshPermissions() {
         let hadAccessibility = accessibilityAllowed
-        screenRecordingAllowed = Permissions.screenRecording
-        accessibilityAllowed = Permissions.accessibility
+        screenRecordingAllowed = Permission.screenRecording.isAllowed
+        accessibilityAllowed = Permission.accessibility.isAllowed
         microphone.refresh()
         if accessibilityAllowed != hadAccessibility { HotkeyCenter.shared.reload() }
+        if let permission = neededPermission, permission.isAllowed {
+            neededPermission = nil
+            if permission == .microphone, !microphone.isOn { toggleMicrophone() }
+        }
     }
 
     func loadSources() async {
@@ -317,6 +347,7 @@ final class AppModel {
     func resizeSource(to size: WindowSize) {
         guard let window = source?.window else { return }
         frameError = nil
+        guard Permission.accessibility.isAllowed else { return need(.accessibility) }
         do {
             try WindowSizer.resize(window, to: size.size)
         } catch {
@@ -346,7 +377,7 @@ final class AppModel {
     func toggleMicrophone() {
         guard session?.isBusy != true else { return }
         Task {
-            await microphone.toggle()
+            guard await microphone.toggle() else { return need(.microphone) }
             session?.applyMicrophone()
         }
     }
