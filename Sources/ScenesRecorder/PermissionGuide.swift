@@ -94,7 +94,7 @@ struct PermissionGuide: View {
                         recorder
                     }
                     divider
-                    step(3) { add(app.name, app.icon) }
+                    step(3) { add(app) }
                 } else {
                     step(2) { add("ScenesRecorder", NSApp.applicationIconImage) }
                     divider
@@ -103,7 +103,7 @@ struct PermissionGuide: View {
                         SettingsButton { Text("Choose Apps") }
                     }
                     divider
-                    step(4) { add(app.name, app.icon) }
+                    step(4) { add(app) }
                 }
             } else {
                 step(2) {
@@ -133,6 +133,19 @@ struct PermissionGuide: View {
         SettingsButton { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
         Text("then")
         appName(name, icon)
+    }
+
+    /// System Settings starts in Applications. Web apps of Chrome, for example,
+    /// are in a folder of the person: from Finder, the app can go to the panel.
+    @ViewBuilder private func add(_ app: TargetApp) -> some View {
+        add(app.name, app.icon)
+        if let url = app.url, !["/Applications/", "/System/Applications/"].contains(where: url.path.hasPrefix) {
+            Spacer(minLength: 0)
+            BarButton(symbol: "folder", label: "Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+            .frame(height: 22)
+        }
     }
 
     private var recorder: some View { appName("ScenesRecorder", NSApp.applicationIconImage) }

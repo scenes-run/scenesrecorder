@@ -140,7 +140,8 @@ final class RecorderPanel: NSPanel {
         level = .floating
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = false
-        collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        // Mission Control hides a floating window that is not managed.
+        collectionBehavior = [.managed, .fullScreenAuxiliary, .moveToActiveSpace]
         backgroundColor = NSColor(Theme.stage)
         appearance = NSAppearance(named: .darkAqua)
         minSize = NSSize(width: 360, height: 300)

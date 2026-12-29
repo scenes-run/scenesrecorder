@@ -6,10 +6,8 @@ struct TargetApp: Hashable {
     let name: String
     let bundleID: String
 
-    var icon: NSImage? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-            .map { NSWorkspace.shared.icon(forFile: $0.path) }
-    }
+    var url: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
+    var icon: NSImage? { url.map { NSWorkspace.shared.icon(forFile: $0.path) } }
 }
 
 /// A macOS permission that the person gives in System Settings.
