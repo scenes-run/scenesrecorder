@@ -16,7 +16,7 @@ package.targets.append(.executableTarget(name: "ScenesRecorder", dependencies: [
 #else
 // The portable tests use the same SHA-256 API as CryptoKit on the Mac.
 package.dependencies += [
-    .package(url: "https://github.com/apple/swift-crypto.git", exact: "3.12.3"),
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.3.0"),
 ]
 package.targets[0].dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
 #endif
