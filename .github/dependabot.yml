@@ -1,6 +1,7 @@
 # The 14-day cooldown applies only to version updates.
 version: 2
 updates:
+  # Only the Linux test target uses Swift packages.
   - package-ecosystem: swift
     directory: /
     assignees: [tubededentifrice]
