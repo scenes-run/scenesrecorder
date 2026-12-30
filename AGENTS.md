@@ -47,8 +47,8 @@ uploads it to Studio. Read `README.md` first.
   and takes no focus. Ask first before a check that does: `--selftest`,
   `scripts/screenshots.sh`, a start of the app, or System Settings.
 - `SCENESRECORDER_SANDBOX=DIR .build/release/ScenesRecorder --previews DIR` draws
-  the permission steps and the project list off screen, and checks the keys of
-  the list. Look at the pictures in DIR. Add new views to `Previews.swift`.
+  the permission steps, the settings and the project list off screen, and checks
+  the keys of the list. Look at the pictures in DIR. Add new views to `Previews.swift`.
 - `.build/release/ScenesRecorder --selftest [window name]` records two takes
   of a window on one stream and checks the files. It plays a short system
   sound to check the audio track. Run it from a terminal that has Screen

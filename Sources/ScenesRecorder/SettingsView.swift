@@ -58,6 +58,9 @@ struct SettingsView: View {
                     }
                 }
             }
+            Text("Version \(Bundle.main.appVersion)")
+                .stageText(11.5, color: Theme.muted)
+                .textSelection(.enabled)
         }
         .padding(16)
         .frame(width: 340)

@@ -2,8 +2,8 @@ import AppKit
 import ScenesRecorderCore
 import SwiftUI
 
-/// `ScenesRecorder --previews DIR` draws the permission steps and the project
-/// list, and checks the keys of the list. It works off screen, without focus:
+/// `ScenesRecorder --previews DIR` draws the permission steps, the settings
+/// and the project list, and checks the keys of the list. It works off screen, without focus:
 /// the person can use the Mac at the same time.
 @MainActor
 enum Previews {
@@ -29,6 +29,8 @@ enum Previews {
                 let window = PreviewWindow(PermissionGuide(model: model, permission: permission, preview: grant))
                 try await window.draw(to: folder, name)
             }
+
+            try await PreviewWindow(SettingsView(model: model)).draw(to: folder, "settings")
 
             var chosen: [String] = []
             let list = PreviewWindow(ProjectListPreview { chosen.append($0) })

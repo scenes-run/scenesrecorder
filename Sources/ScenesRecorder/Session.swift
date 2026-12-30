@@ -405,7 +405,6 @@ final class Session {
     }
 
     private func recipe(for line: LinePlan, take: Take, durationS: Double) -> [String: Any] {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         var sourceInfo: [String: Any] = [:]
         switch source.kind {
         case .window(let window):
@@ -439,7 +438,7 @@ final class Session {
                 "schema": "studiorecorder.recipe/v1",
                 "kind": "capture",
                 "provider": "studiorecorder",
-                "tool": ["name": "ScenesRecorder", "version": version],
+                "tool": ["name": "ScenesRecorder", "version": Bundle.main.appVersion],
                 "plan": plan,
                 "settings": [
                     "source": sourceInfo,

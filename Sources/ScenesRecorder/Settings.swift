@@ -184,3 +184,10 @@ enum Folders {
         return url
     }
 }
+
+extension Bundle {
+    /// The version in Info.plist, or "dev" for an executable outside an app.
+    var appVersion: String {
+        object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+    }
+}
