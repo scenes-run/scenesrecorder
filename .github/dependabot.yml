@@ -1,0 +1,16 @@
+# The 14-day cooldown applies only to version updates.
+version: 2
+updates:
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      swift:
+        applies-to: version-updates
+        patterns: ["*"]
+      swift-security:
+        applies-to: security-updates
+        patterns: ["*"]
