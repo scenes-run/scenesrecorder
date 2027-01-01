@@ -4,7 +4,7 @@ updates:
   # Only the Linux test target uses Swift packages.
   - package-ecosystem: swift
     directory: /
-    assignees: [tubededentifrice]
+    assignees: [tubededentifrice-dev]
     schedule:
       interval: weekly
     cooldown:
