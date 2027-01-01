@@ -162,9 +162,10 @@ ffmpeg -i take.mp4 -map 0:a:1 voice.wav
   The recorder makes the shot when it does not exist (with `shot_audio:
   model`, so that Scenes.run keeps the sound of the take), and never changes an
   existing shot. It adds the `shots` stage when the project has none.
-- A take that stopped before its end (quit, closed window, crash) stays on disk
-  with a warning in the takes list. It goes to Scenes.run only when you push
-  **Retry**. After a crash, the file plays up to the last 2 seconds.
+- **Retry** starts the next attempt now for uploads that retry automatically.
+- If the capture fails, the window is covered, or the take stops before its
+  end, the take stays on this Mac. To send it, select **Upload…** on that take
+  and confirm. After a crash, the file plays up to the last 2 seconds.
 - Scenes.run takes files of up to 5 GiB: about 18 minutes at 4K, 60 fps, H.264.
 - A file stays on disk for 7 days after Scenes.run holds it.
 

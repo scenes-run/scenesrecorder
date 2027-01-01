@@ -16,8 +16,8 @@ struct TakesView: View {
             HStack {
                 Text("Takes").stageText(12.5, weight: .semibold)
                 Spacer()
-                if store.failedCount > 0 {
-                    Button("Retry") { store.retryNow() }
+                if store.currentTakes.contains(where: { $0.status == .failed }) {
+                    Button("Retry") { store.retryFailed() }
                         .buttonStyle(PrimaryButtonStyle(tint: Theme.accent, filled: false, compact: true))
                         .fixedSize()
                 }
@@ -82,6 +82,7 @@ private struct TakeRow: View {
     let model: AppModel
     private var store: TakeStore { model.store }
     @State private var confirmUpload = false
+    @State private var uploadError: String?
     @State private var hover = false
 
     private var progress: UploadProgress? { store.uploadingID == take.id ? store.uploadProgress : nil }
@@ -117,15 +118,29 @@ private struct TakeRow: View {
                     }
                 }
             }
-            if take.owner == nil {
+            if take.owner == nil || take.status == .refused {
                 Button("Upload…") { confirmUpload = true }
                     .buttonStyle(QuietButtonStyle())
                     .fixedSize()
                     .alert("Upload this take to \(model.account?.workspace ?? "Scenes.run")?", isPresented: $confirmUpload) {
                         Button("Cancel", role: .cancel) {}
-                        Button("Upload") { store.sendUnpaired(take, project: model.project?.id) }
+                        Button("Upload") {
+                            do {
+                                try store.confirmUpload(take, project: model.project?.id)
+                            } catch {
+                                uploadError = error.localizedDescription
+                            }
+                        }
                     } message: {
-                        Text("\(model.project?.title ?? take.projectSlug) · \(take.lineCode) · Take \(take.takeNumber)")
+                        Text("\(take.projectSlug) · \(take.lineCode) · Take \(take.takeNumber)")
+                        if let reason = take.lastError { Text(reason) }
+                    }
+                    .alert("Could not queue this take.", isPresented: Binding(
+                        get: { uploadError != nil }, set: { if !$0 { uploadError = nil } }
+                    )) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text(uploadError ?? "")
                     }
             }
             if hover {

@@ -93,6 +93,106 @@ private func clip(_ line: String, _ n: Int, start: Double, duration: Double) -> 
         return Take(projectID: "p", projectSlug: "p", scriptRevisionID: "s", line: line, takeNumber: 1, fileName: "f.mp4")
     }
 
+    @Test func heldRecordingNeverHasAnUploadableSnapshot() throws {
+        let recording = take()
+        var queue = [recording]
+        var snapshots: [Data] = []
+        queue.finishRecording(recording.id, durationS: 3, hasVoice: true, hold: "Window covered",
+                              saveRecipe: {}, save: { snapshots.append(try JSONEncoder().encode($0)) })
+        #expect(snapshots.count == 1)
+        let saved = try JSONDecoder().decode([Take].self, from: #require(snapshots.first))
+        let recovered = recoverTakes(saved) { _ in true }
+        #expect(recovered[0].durationS == 3)
+        #expect(recovered[0].hasVoice == true)
+        #expect(recovered[0].lastError == "Window covered")
+        #expect(!recovered[0].isDue(at: .distantFuture))
+
+        // A normal stop that returns after a capture failure cannot release it.
+        queue.finishRecording(recording.id, durationS: 4, hasVoice: false, hold: nil,
+                              saveRecipe: {}, save: { snapshots.append(try JSONEncoder().encode($0)) })
+        #expect(snapshots.count == 1)
+        #expect(queue[0].status == .refused)
+    }
+
+    @Test func finishedRecordingNeedsBothSavesBeforeUpload() {
+        let recording = take()
+        var queue = [recording]
+        var recipeSaved = false
+        var disk = queue
+        queue.finishRecording(recording.id, durationS: 2, hasVoice: false, hold: nil, saveRecipe: {
+            recipeSaved = true
+        }, save: {
+            #expect(recipeSaved)
+            disk = $0
+        })
+        #expect(queue[0].isDue(at: .now))
+        #expect(recoverTakes(disk) { _ in true }[0].isDue(at: .now))
+    }
+
+    @Test(arguments: [false, true], [nil, "Window covered"] as [String?])
+    func saveFailureKeepsTheRecordingLocal(recipeFails: Bool, hold: String?) {
+        let recording = take()
+        var queue = [recording]
+        var disk = queue
+        let problem = queue.finishRecording(recording.id, durationS: 1, hasVoice: true, hold: hold, saveRecipe: {
+            if recipeFails { throw CocoaError(.fileWriteOutOfSpace) }
+        }, save: {
+            if hold != nil { #expect($0[0].status == .refused) }
+            if !recipeFails { throw CocoaError(.fileWriteOutOfSpace) }
+            disk = $0
+        })
+        #expect(problem != nil)
+        if let hold { #expect(problem == hold) }
+        #expect(queue[0].status == .refused)
+        #expect(!queue[0].isDue(at: .distantFuture))
+        #expect(!recoverTakes(disk) { _ in true }[0].isDue(at: .distantFuture))
+    }
+
+    @Test func bulkRetrySkipsHeldTakesAndOtherAccounts() {
+        let owner = ScenesAccount.Owner(userID: "u", workspaceID: "w")
+        let other = ScenesAccount.Owner(userID: "u", workspaceID: "other")
+        var held = take()
+        held.owner = owner
+        var refused = take()
+        refused.owner = owner
+        refused.fail("Forbidden", retryable: false)
+        var failed = take()
+        failed.owner = owner
+        failed.fail("Offline", retryable: true)
+        var unrelated = take()
+        unrelated.owner = other
+        unrelated.fail("Offline", retryable: true)
+        var queue = recoverTakes([held, refused, failed, unrelated]) { _ in true }
+        let interrupted = queue[0]
+        queue.retryFailed(for: owner)
+        #expect(queue.filter { $0.isDue(at: .distantPast) }.map(\.id) == [failed.id])
+        #expect(queue[0] == interrupted)
+        #expect(queue[1] == refused)
+        #expect(queue[3] == unrelated)
+        let wrongWorkspace = queue.confirmUpload(interrupted, for: other, project: "p")
+        #expect(!wrongWorkspace)
+        let confirmed = queue.confirmUpload(interrupted, for: owner, project: nil)
+        #expect(confirmed)
+        #expect(queue[0].isDue(for: owner, at: .now))
+        #expect(queue[0].lastError == nil)
+        #expect(queue[1] == refused)
+        let stale = queue.confirmUpload(interrupted, for: owner, project: "p")
+        #expect(!stale)
+    }
+
+    @Test func unpairedTakeNeedsConfirmationInItsOriginalProject() {
+        let owner = ScenesAccount.Owner(userID: "u", workspaceID: "w")
+        var queue = recoverTakes([take()]) { _ in true }
+        let held = queue[0]
+        queue.retryFailed(for: owner)
+        let wrongProject = queue.confirmUpload(held, for: owner, project: "other")
+        #expect(!wrongProject)
+        #expect(queue[0] == held)
+        let confirmed = queue.confirmUpload(held, for: owner, project: "p")
+        #expect(confirmed)
+        #expect(queue[0].isDue(for: owner, at: .now))
+    }
+
     @Test func retryableFailureWaitsLongerEachTime() {
         var value = take()
         value.status = .uploading

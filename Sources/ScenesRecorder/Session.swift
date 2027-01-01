@@ -310,16 +310,33 @@ final class Session {
         let take = Take(
             projectID: project.id, projectSlug: project.slug, scriptRevisionID: scriptID,
             line: line, takeNumber: number, fileName: fileName)
-        store.add(take, recipe: recipe(for: line, take: take, durationS: 0))
+        do {
+            try store.add(take, recipe: recipe(for: line, take: take, durationS: 0))
+        } catch {
+            phase = .ready
+            self.error = error.localizedDescription
+            return
+        }
         self.take = take
         do {
             try await engine.reframe(source: source)
+            guard self.take?.id == take.id else { return }
             try await engine.startTake(to: url)
+            guard self.take?.id == take.id else { return }
             let since = Date()
             takeSince = since
             phase = .recording(since: since)
-            store.started(take.id, recipe: recipe(for: line, take: take, durationS: 0))
+            do {
+                try store.started(take.id, recipe: recipe(for: line, take: take, durationS: 0))
+            } catch {
+                takeProblem = error.localizedDescription
+            }
         } catch {
+            guard self.take?.id == take.id else { return }
+            if FileManager.default.fileExists(atPath: url.path) {
+                takeBroke(error.localizedDescription, restart: false)
+                return
+            }
             store.discard(take.id)
             self.take = nil
             phase = .ready
@@ -343,17 +360,22 @@ final class Session {
         } catch {
             failure = error.localizedDescription
         }
+        // A capture failure can finish this take while the writer closes.
+        guard self.take?.id == take.id else { return }
         let duration = Date().timeIntervalSince(since)
         let lostVoice = expectsVoice && engine.takeMicrophone == nil
-        store.finish(take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil, recipe: recipe(for: line, take: take, durationS: duration))
-        let problem = failure ?? takeProblem
-        if let reason = hold ?? problem { store.hold(take.id, reason: reason) }
+        let interruption = hold ?? (ending ? "Stopped before its end." : nil)
+        let problem = store.finish(
+            take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil,
+            recipe: recipe(for: line, take: take, durationS: duration),
+            hold: takeProblem ?? failure ?? engine.streamFailure ?? interruption
+        )
         self.take = nil
         takeSince = nil
         if let problem {
             phase = .ready
             error = "\(line.code) did not upload. \(problem)"
-        } else if hold == nil {
+        } else {
             advance()
             if lostVoice { error = "\(line.code) has no sound from the microphone." }
         }
@@ -389,8 +411,10 @@ final class Session {
     private func takeBroke(_ reason: String, restart: Bool) {
         if let take, let line {
             let duration = Date().timeIntervalSince(takeSince ?? take.createdAt)
-            store.finish(take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil, recipe: recipe(for: line, take: take, durationS: duration))
-            store.hold(take.id, reason: reason)
+            store.finish(
+                take.id, durationS: duration, hasVoice: engine.takeMicrophone != nil,
+                recipe: recipe(for: line, take: take, durationS: duration), hold: takeProblem ?? reason
+            )
         }
         take = nil
         takeSince = nil

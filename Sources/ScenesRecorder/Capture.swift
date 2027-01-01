@@ -194,6 +194,8 @@ final class CaptureEngine: NSObject {
     /// The microphone of the running or last take; nil without its sound.
     private(set) var takeMicrophone: Microphone.Device?
     private(set) var outputSize: CGSize = .zero
+    /// Set before closing the file, in case a normal stop is already waiting.
+    private(set) var streamFailure: String?
     /// The stream stopped by itself, for example when the window closed.
     var onStreamStop: ((String) -> Void)?
     /// The running take failed; its file can be incomplete.
@@ -218,6 +220,7 @@ final class CaptureEngine: NSObject {
             try stream.addStreamOutput(samples, type: .microphone, sampleHandlerQueue: StreamSamples.queue)
         }
         try await stream.startCapture()
+        streamFailure = nil
         self.stream = stream
         self.region = region
         streamMicrophone = voice
@@ -340,6 +343,7 @@ final class CaptureEngine: NSObject {
 
     fileprivate func streamStopped(_ stopped: SCStream, _ error: Error) {
         guard stopped === stream else { return }
+        streamFailure = error.localizedDescription
         stream = nil
         streamMicrophone = nil
         microphone.level = nil

@@ -60,13 +60,14 @@ final class TakeStore {
         return takes.filter { $0.owner == nil && $0.projectID == project && $0.isOutstanding }
     }
 
-    func sendUnpaired(_ take: Take, project: String?) {
-        guard let owner, unpaired(project: project).contains(take) else { return }
-        update(take.id) {
-            $0.owner = owner
-            $0.status = .pending
-            $0.nextAttemptAt = nil
-        }
+    func confirmUpload(_ take: Take, project: String?) throws {
+        guard let owner else { return }
+        var records = takes
+        guard records.confirmUpload(take, for: owner, project: project) else { return }
+        // A previous recipe write may have failed. Save it before release.
+        if let recipe = recipes[take.id] { try writeRecipe(take.id, recipe) }
+        try save(records)
+        takes = records
         pump()
     }
 
@@ -90,40 +91,33 @@ final class TakeStore {
     // MARK: Changes
 
     /// Record a new take with its provisional recipe, before its file exists.
-    func add(_ take: Take, recipe: [String: Any]) {
+    func add(_ take: Take, recipe: [String: Any]) throws {
         var take = take
         take.owner = owner
+        try writeRecipe(take.id, recipe)
+        try save(takes + [take])
         takes.append(take)
         recipes[take.id] = recipe
-        writeRecipe(take.id, recipe)
-        save()
     }
 
     /// The take records now: keep its real tracks and frame for a recovery.
-    func started(_ id: UUID, recipe: [String: Any]) {
+    func started(_ id: UUID, recipe: [String: Any]) throws {
         recipes[id] = recipe
-        writeRecipe(id, recipe)
+        try writeRecipe(id, recipe)
     }
 
-    /// The file of TAKE is complete: queue it for upload.
-    func finish(_ id: UUID, durationS: Double, hasVoice: Bool, recipe: [String: Any]) {
-        update(id) {
-            $0.durationS = durationS
-            $0.hasVoice = hasVoice
-            $0.status = .pending
-        }
-        recipes[id] = recipe
-        writeRecipe(id, recipe)
-        // The upload starts on the next turn, after a possible `hold`.
-        Task { pump() }
-    }
-
-    /// Keep TAKE on disk without an upload until the person retries it.
-    func hold(_ id: UUID, reason: String) {
-        update(id) {
-            $0.status = .refused
-            $0.lastError = reason
-        }
+    @discardableResult
+    func finish(_ id: UUID, durationS: Double, hasVoice: Bool, recipe: [String: Any], hold: String?) -> String? {
+        let problem = takes.finishRecording(
+            id, durationS: durationS, hasVoice: hasVoice, hold: hold,
+            saveRecipe: {
+                recipes[id] = recipe
+                try writeRecipe(id, recipe)
+            },
+            save: save
+        )
+        if problem == nil { pump() }
+        return problem
     }
 
     func discard(_ id: UUID) {
@@ -133,20 +127,17 @@ final class TakeStore {
         update(id) { $0.status = .discarded }
     }
 
-    func retryNow() {
-        for take in currentTakes where take.status == .failed || take.status == .refused {
-            update(take.id) {
-                $0.status = .pending
-                $0.nextAttemptAt = nil
-            }
-        }
+    func retryFailed() {
+        guard let owner else { return }
+        takes.retryFailed(for: owner)
+        try? save(takes)
         pump()
     }
 
     private func update(_ id: UUID, _ change: (inout Take) -> Void) {
         guard let index = takes.firstIndex(where: { $0.id == id }) else { return }
         change(&takes[index])
-        save()
+        try? save(takes)
     }
 
     // MARK: Upload
@@ -281,7 +272,7 @@ final class TakeStore {
         plan["recorded_s"] = (duration * 1000).rounded() / 1000
         recipe["plan"] = plan
         record["recipe"] = recipe
-        writeRecipe(take.id, record)
+        try? writeRecipe(take.id, record)
         let audio = (recipe["settings"] as? [String: Any])?["audio"] as? [Any]
         update(take.id) {
             $0.durationS = duration
@@ -289,21 +280,21 @@ final class TakeStore {
         }
     }
 
-    private func save() {
+    private func save(_ records: [Take]) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(takes).write(to: fileURL, options: .atomic)
+        try encoder.encode(records).write(to: fileURL, options: .atomic)
     }
 
     private func recipeURL(_ id: UUID) -> URL {
         Folders.support.appendingPathComponent("recipes/\(id.uuidString).json")
     }
 
-    private func writeRecipe(_ id: UUID, _ recipe: [String: Any]) {
+    private func writeRecipe(_ id: UUID, _ recipe: [String: Any]) throws {
         let url = recipeURL(id)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONSerialization.data(withJSONObject: recipe, options: [.sortedKeys]).write(to: url, options: .atomic)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: recipe, options: [.sortedKeys]).write(to: url, options: .atomic)
     }
 
     private func readRecipe(_ id: UUID) -> [String: Any]? {
@@ -321,6 +312,6 @@ final class TakeStore {
         takes.removeAll {
             ($0.status == .uploaded && ($0.uploadedAt ?? .distantFuture) < limit) || $0.status == .discarded
         }
-        save()
+        try? save(takes)
     }
 }

@@ -12,7 +12,7 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
         case uploaded
         /// The last upload failed; a later attempt can succeed.
         case failed
-        /// Scenes refused the upload; it needs a person.
+        /// Held locally or refused by Scenes. Only a person can release it.
         case refused
         /// The owner discarded the take before its upload.
         case discarded
@@ -98,6 +98,67 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
     /// 10 s, 20 s, 40 s, ... up to 10 minutes.
     public static func retryDelay(attempt: Int) -> TimeInterval {
         min(10 * pow(2, Double(max(attempt - 1, 0))), 600)
+    }
+}
+
+public extension Array where Element == Take {
+    /// Write the recipe before the single change from recording to pending or
+    /// refused. Until the atomic save succeeds, a restart sees a recording.
+    @discardableResult
+    mutating func finishRecording(
+        _ id: UUID, durationS: Double, hasVoice: Bool, hold: String?,
+        saveRecipe: () throws -> Void, save: ([Take]) throws -> Void
+    ) -> String? {
+        guard let index = firstIndex(where: { $0.id == id }), self[index].status == .recording
+        else { return "The take is no longer recording." }
+        var finished = self[index]
+        finished.durationS = durationS
+        finished.hasVoice = hasVoice
+        finished.lastError = hold
+        do {
+            try saveRecipe()
+        } catch {
+            finished.lastError = hold ?? error.localizedDescription
+        }
+        finished.status = finished.lastError == nil ? .pending : .refused
+        var records = self
+        records[index] = finished
+        do {
+            try save(records)
+        } catch {
+            // The timer also reads the in-memory queue. Keep it closed on error.
+            finished.status = .refused
+            finished.lastError = finished.lastError ?? error.localizedDescription
+        }
+        self[index] = finished
+        return finished.lastError
+    }
+
+    /// Only shorten the wait for uploads that already retry automatically.
+    mutating func retryFailed(for owner: ScenesAccount.Owner) {
+        for index in indices where self[index].owner == owner && self[index].status == .failed {
+            queueUpload(at: index)
+        }
+    }
+
+    /// Confirm the exact take shown in the dialog. An old take with no owner
+    /// can only be claimed in its original project.
+    mutating func confirmUpload(_ take: Take, for owner: ScenesAccount.Owner, project: String?) -> Bool {
+        guard let index = firstIndex(of: take) else { return false }
+        if let recordedBy = take.owner {
+            guard recordedBy == owner, take.status == .refused else { return false }
+        } else {
+            guard take.projectID == project, take.isOutstanding else { return false }
+            self[index].owner = owner
+        }
+        queueUpload(at: index)
+        return true
+    }
+
+    private mutating func queueUpload(at index: Int) {
+        self[index].status = .pending
+        self[index].lastError = nil
+        self[index].nextAttemptAt = nil
     }
 }
 
