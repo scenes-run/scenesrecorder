@@ -6,7 +6,7 @@ import Foundation
 // presenter does on the screen); or a table with a say column and a show
 // column, one row for each line.
 //
-// Matches the Studio prompter parser. `JSRegex` gives the patterns JavaScript
+// Matches the Scenes prompter parser. `JSRegex` gives the patterns JavaScript
 // regular expression semantics on ICU.
 
 public struct ScriptCue: Sendable, Equatable, Identifiable {

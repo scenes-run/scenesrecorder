@@ -123,9 +123,9 @@ private func isWholeID(_ range: Range<String.Index>, in text: String) -> Bool {
 }
 
 extension LineState {
-    /// The state of a line from BASE, the Studio shots read at READAT, and
-    /// TAKES, the takes of this Mac for the line. A take on its way to Studio,
-    /// or uploaded after that read, puts the line in review. Studio decides
+    /// The state of a line from BASE, the Scenes shots read at READAT, and
+    /// TAKES, the takes of this Mac for the line. A take on its way to Scenes,
+    /// or uploaded after that read, puts the line in review. Scenes decides
     /// for every take it held at READAT: a rejected take opens the line again.
     public func merged(with takes: [Take], code: String, readAt: Date?) -> LineState {
         if case .approved = self { return self }

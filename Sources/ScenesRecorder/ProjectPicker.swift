@@ -27,7 +27,7 @@ extension View {
     /// Show the projects over this view, under the project field. The list is in
     /// the window itself: a popover of a panel does not get the keys.
     func projectList(
-        _ projects: [StudioProject], selected: String?, isPresented: Binding<Bool>,
+        _ projects: [ScenesProject], selected: String?, isPresented: Binding<Bool>,
         choose: @escaping (String) -> Void
     ) -> some View {
         overlayPreferenceValue(ProjectFieldBounds.self) { bounds in
@@ -54,7 +54,7 @@ extension View {
 }
 
 private struct ProjectList: View {
-    let projects: [StudioProject]
+    let projects: [ScenesProject]
     let selected: String?
     let maxHeight: CGFloat
     /// Called with nil when the person closes the list.
@@ -71,7 +71,7 @@ private struct ProjectList: View {
     private static let rowHeight: CGFloat = 30
     private static let searchHeight: CGFloat = 34
 
-    private var found: [StudioProject] { projects.filter { $0.matches(search) } }
+    private var found: [ScenesProject] { projects.filter { $0.matches(search) } }
 
     var body: some View {
         let found = found
@@ -117,7 +117,7 @@ private struct ProjectList: View {
         .onChange(of: search) { current = self.found.first?.id }
     }
 
-    private func list(_ found: [StudioProject]) -> some View {
+    private func list(_ found: [ScenesProject]) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -140,7 +140,7 @@ private struct ProjectList: View {
         }
     }
 
-    private func row(_ project: StudioProject) -> some View {
+    private func row(_ project: ScenesProject) -> some View {
         HStack(spacing: 8) {
             Text(project.title).stageText(12.5, weight: .medium).lineLimit(1)
             Spacer(minLength: 0)

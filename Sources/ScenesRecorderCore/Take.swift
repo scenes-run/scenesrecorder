@@ -1,6 +1,6 @@
 import Foundation
 
-/// One recorded take of one line. The local file stays until Studio holds it.
+/// One recorded take of one line. The local file stays until Scenes holds it.
 public struct Take: Sendable, Codable, Identifiable, Equatable {
     public enum Status: String, Sendable, Codable {
         /// The file is being written.
@@ -8,11 +8,11 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
         /// On disk, waiting for its upload.
         case pending
         case uploading
-        /// Studio holds the file: the SHA-256 matched.
+        /// Scenes holds the file: the SHA-256 matched.
         case uploaded
         /// The last upload failed; a later attempt can succeed.
         case failed
-        /// Studio refused the upload; it needs a person.
+        /// Scenes refused the upload; it needs a person.
         case refused
         /// The owner discarded the take before its upload.
         case discarded
@@ -20,7 +20,7 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
 
     public let id: UUID
     /// The account that recorded the take, if present.
-    public var owner: StudioAccount.Owner?
+    public var owner: ScenesAccount.Owner?
     public let projectID: String
     public let projectSlug: String
     public let scriptRevisionID: String?
@@ -74,7 +74,7 @@ public struct Take: Sendable, Codable, Identifiable, Equatable {
         }
     }
 
-    public func isDue(for account: StudioAccount.Owner, at now: Date) -> Bool {
+    public func isDue(for account: ScenesAccount.Owner, at now: Date) -> Bool {
         owner == account && isDue(at: now)
     }
 

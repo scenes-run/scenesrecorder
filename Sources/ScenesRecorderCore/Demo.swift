@@ -2,14 +2,14 @@ import Foundation
 
 /// The invented project of the README screenshots. See `scripts/screenshots.sh`.
 public enum Demo {
-    public static let account = StudioAccount(
-        owner: .init(userID: "demo", workspaceID: "demo"), user: "Demo", workspace: "Acme Studio", canUpload: true)
+    public static let account = ScenesAccount(
+        owner: .init(userID: "demo", workspaceID: "demo"), user: "Demo", workspace: "Acme Scenes", canUpload: true)
 
     public static let bundle = ProjectBundle(
-        project: StudioProject(
+        project: ScenesProject(
             id: "demo", slug: "demo", title: "Harbor 2.0", kind: "custom", status: "in_progress",
             createdAt: .distantPast),
-        scripts: [StudioScript(id: "demo", label: "Launch", status: "approved", version: 3, text: script)],
+        scripts: [ScenesScript(id: "demo", label: "Launch", status: "approved", version: 3, text: script)],
         clips: clips,
         shots: [
             ShotInfo(id: "1", code: "S01", title: "", beatLabel: "B1-L1", takes: ["approved": 1]),
@@ -22,7 +22,7 @@ public enum Demo {
         "Harbor Launch Teaser", "Atlas Onboarding", "Pier Product Tour", "Release Notes for March",
         "A Long Project Title That Does Not Fit in the List of the Recorder", "Compass Demo", "Lighthouse Intro",
         "Harbor Café Édition", "Dockside", "Anchor FAQ", "Tide",
-    ].map { StudioProject(id: $0, slug: $0, title: $0, kind: "custom", status: "idea", createdAt: .distantPast) }
+    ].map { ScenesProject(id: $0, slug: $0, title: $0, kind: "custom", status: "idea", createdAt: .distantPast) }
 
     private static let script = """
         ## Meet Harbor

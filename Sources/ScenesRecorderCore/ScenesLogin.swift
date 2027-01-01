@@ -26,7 +26,7 @@ private func form(_ fields: [String: String]) -> String {
     }.joined(separator: "&")
 }
 
-public struct StudioCredentials: Codable, Sendable {
+public struct ScenesCredentials: Codable, Sendable {
     let clientID: String
     let access: String
     let refresh: String
@@ -36,8 +36,8 @@ public struct StudioCredentials: Codable, Sendable {
 private struct OAuth: Sendable {
     let send: Transport
 
-    func post(_ endpoint: String, _ fields: [String: String]) async throws -> StudioResponse {
-        var request = URLRequest(url: StudioHTTP.origin.appendingPathComponent("oauth/" + endpoint),
+    func post(_ endpoint: String, _ fields: [String: String]) async throws -> ScenesResponse {
+        var request = URLRequest(url: ScenesHTTP.origin.appendingPathComponent("oauth/" + endpoint),
                                  timeoutInterval: endpoint == "revoke" ? 10 : 30)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -45,7 +45,7 @@ private struct OAuth: Sendable {
         return try await send(request)
     }
 
-    func tokens(_ clientID: String, grant: [String: String]) async throws -> StudioCredentials {
+    func tokens(_ clientID: String, grant: [String: String]) async throws -> ScenesCredentials {
         struct Tokens: Decodable {
             let access_token: String
             let refresh_token: String
@@ -54,16 +54,16 @@ private struct OAuth: Sendable {
         var fields = grant
         fields["client_id"] = clientID
         let response = try await post("token", fields)
-        if response.status == 400 { throw StudioError.signedOut }
+        if response.status == 400 { throw ScenesError.signedOut }
         let reply = try JSONDecoder().decode(Tokens.self, from: response.checked().data)
-        guard !reply.access_token.isEmpty, !reply.refresh_token.isEmpty else { throw StudioError.signedOut }
-        return StudioCredentials(clientID: clientID, access: reply.access_token, refresh: reply.refresh_token,
+        guard !reply.access_token.isEmpty, !reply.refresh_token.isEmpty else { throw ScenesError.signedOut }
+        return ScenesCredentials(clientID: clientID, access: reply.access_token, refresh: reply.refresh_token,
                                  expires: Date().addingTimeInterval(reply.expires_in))
     }
 }
 
 /// Public OAuth client. Only the browser receives the sign-in page.
-public struct StudioLogin: Sendable {
+public struct ScenesLogin: Sendable {
     public static let scheme = "dev.opendle.scenesrecorder"
     private static let callback = scheme + "://oauth/callback"
     private let clientID: String
@@ -72,12 +72,12 @@ public struct StudioLogin: Sendable {
     private let oauth: OAuth
 
     public static func begin() async throws -> Self {
-        try await begin(send: StudioHTTP.send)
+        try await begin(send: ScenesHTTP.send)
     }
 
     static func begin(send: @escaping Transport) async throws -> Self {
         struct Registration: Decodable { let client_id: String }
-        var request = URLRequest(url: StudioHTTP.origin.appendingPathComponent("oauth/register"), timeoutInterval: 30)
+        var request = URLRequest(url: ScenesHTTP.origin.appendingPathComponent("oauth/register"), timeoutInterval: 30)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
@@ -95,26 +95,26 @@ public struct StudioLogin: Sendable {
     public var authorizationURL: URL {
         let query = form([
             "response_type": "code", "client_id": clientID, "redirect_uri": Self.callback,
-            "state": state, "code_challenge_method": "S256", "resource": StudioHTTP.origin.absoluteString,
+            "state": state, "code_challenge_method": "S256", "resource": ScenesHTTP.origin.absoluteString,
             "code_challenge": base64URL(SHA256.hash(data: Data(verifier.utf8))),
         ])
-        return URL(string: StudioHTTP.origin.absoluteString + "/oauth/authorize?" + query)!
+        return URL(string: ScenesHTTP.origin.absoluteString + "/oauth/authorize?" + query)!
     }
 
-    public func finish(_ url: URL) async throws -> StudioCredentials {
+    public func finish(_ url: URL) async throws -> ScenesCredentials {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            throw StudioError("Invalid sign-in address.")
+            throw ScenesError("Invalid sign-in address.")
         }
         let items = parts.queryItems ?? []
         parts.query = nil
         let states = items.filter { $0.name == "state" }
         guard parts.string == Self.callback, states.count == 1, states.first?.value == state else {
-            throw StudioError("This response belongs to another sign-in.")
+            throw ScenesError("This response belongs to another sign-in.")
         }
         let codes = items.filter { $0.name == "code" }
         guard !items.contains(where: { $0.name == "error" }),
               codes.count == 1, let code = codes.first?.value, !code.isEmpty else {
-            throw StudioError("Access was denied.")
+            throw ScenesError("Access was denied.")
         }
         return try await oauth.tokens(clientID, grant: [
             "grant_type": "authorization_code", "code": code,
@@ -125,25 +125,25 @@ public struct StudioLogin: Sendable {
 
 /// One actor per sign-in. Concurrent requests must share the same refresh,
 /// because Scenes.run accepts each refresh token only once.
-public actor StudioSession {
-    private var credentials: StudioCredentials?
-    private var renewing: Task<StudioCredentials, Error>?
-    private let save: @Sendable (StudioCredentials?) throws -> Void
+public actor ScenesSession {
+    private var credentials: ScenesCredentials?
+    private var renewing: Task<ScenesCredentials, Error>?
+    private let save: @Sendable (ScenesCredentials?) throws -> Void
     private let oauth: OAuth
 
-    public init(_ credentials: StudioCredentials, save: @escaping @Sendable (StudioCredentials?) throws -> Void) {
-        self.init(credentials, send: StudioHTTP.send, save: save)
+    public init(_ credentials: ScenesCredentials, save: @escaping @Sendable (ScenesCredentials?) throws -> Void) {
+        self.init(credentials, send: ScenesHTTP.send, save: save)
     }
 
-    init(_ credentials: StudioCredentials, send: @escaping Transport,
-         save: @escaping @Sendable (StudioCredentials?) throws -> Void) {
+    init(_ credentials: ScenesCredentials, send: @escaping Transport,
+         save: @escaping @Sendable (ScenesCredentials?) throws -> Void) {
         self.credentials = credentials
         self.oauth = OAuth(send: send)
         self.save = save
     }
 
     private func token(refused: String? = nil) async throws -> String {
-        guard let current = credentials else { throw StudioError.signedOut }
+        guard let current = credentials else { throw ScenesError.signedOut }
         if current.expires.timeIntervalSinceNow > 300, current.access != refused { return current.access }
         if renewing == nil {
             renewing = Task {
@@ -157,11 +157,11 @@ public actor StudioSession {
             }
         }
         let fresh = try await renewing!.value
-        guard credentials != nil else { throw StudioError.signedOut }
+        guard credentials != nil else { throw ScenesError.signedOut }
         return fresh.access
     }
 
-    func send(_ request: URLRequest) async throws -> StudioResponse {
+    func send(_ request: URLRequest) async throws -> ScenesResponse {
         var request = request
         let first = try await token()
         request.setValue("Bearer " + first, forHTTPHeaderField: "Authorization")

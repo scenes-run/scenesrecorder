@@ -3,7 +3,7 @@ import AVFoundation
 /// Writes one take: the video, the system sound, and the microphone as a
 /// second audio track. All samples carry the host clock, so the tracks stay
 /// in sync. The system sound is always the first audio track: players and
-/// Studio use that one, and the microphone track is off by default.
+/// Scenes use that one, and the microphone track is off by default.
 ///
 /// All state belongs to `queue`, the queue of the stream samples.
 final class TakeWriter: @unchecked Sendable {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One voice-over clip of the Studio timeline (`audio_clips`, track `voiceover`).
+/// One voice-over clip of the Scenes timeline (`audio_clips`, track `voiceover`).
 public struct VoiceClip: Sendable, Codable, Equatable {
     public let id: String
     public let lineID: String?
@@ -55,7 +55,7 @@ public struct Sentence: Sendable, Equatable {
 /// One line of the script as the recorder plays it: one take, one shot.
 public struct LinePlan: Sendable, Equatable, Identifiable {
     public let index: Int
-    /// Shot code in Studio: the line ID of the script (`B1-L3`), else `L03`.
+    /// Shot code in Scenes: the line ID of the script (`B1-L3`), else `L03`.
     public let code: String
     public let title: String
     public let chapter: String?

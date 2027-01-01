@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The colours of the Studio prompter stage.
+/// The colours of the Scenes prompter stage.
 enum Theme {
     static let stage = Color(red: 0.051, green: 0.047, blue: 0.043)
     static let raised = Color(red: 0.965, green: 0.957, blue: 0.941).opacity(0.05)

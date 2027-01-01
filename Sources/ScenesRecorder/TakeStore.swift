@@ -3,17 +3,17 @@ import Foundation
 import Observation
 import ScenesRecorderCore
 
-/// Every take, kept in `takes.json`. A file stays on disk until Studio holds
+/// Every take, kept in `takes.json`. A file stays on disk until Scenes holds
 /// it; uploaded files are removed after `keepUploadedDays`.
 @MainActor
 @Observable
 final class TakeStore {
     private(set) var takes: [Take] = []
     private(set) var uploadingID: UUID?
-    /// Nil before the first byte goes to Studio.
+    /// Nil before the first byte goes to Scenes.
     private(set) var uploadProgress: UploadProgress?
-    private var owner: StudioAccount.Owner?
-    private var client: StudioClient?
+    private var owner: ScenesAccount.Owner?
+    private var client: ScenesClient?
     private var uploadTask: Task<Void, Never>?
     var authorizationEnded: (() -> Void)?
     private let fileURL = Folders.support.appendingPathComponent("takes.json")
@@ -32,7 +32,7 @@ final class TakeStore {
         pump()
     }
 
-    func connect(_ client: StudioClient, owner: StudioAccount.Owner) {
+    func connect(_ client: ScenesClient, owner: ScenesAccount.Owner) {
         self.client = client
         self.owner = owner
         pump()
@@ -172,7 +172,7 @@ final class TakeStore {
         }
     }
 
-    private func upload(_ take: Take, client: StudioClient) async {
+    private func upload(_ take: Take, client: ScenesClient) async {
         let file = url(of: take)
         guard FileManager.default.fileExists(atPath: file.path) else {
             update(take.id) { $0.fail("The file is missing.", retryable: false) }
@@ -181,9 +181,9 @@ final class TakeStore {
         do {
             let playable = await isPlayable(file)
             try Task.checkCancellation()
-            guard playable else { throw StudioError("The file is damaged.") }
+            guard playable else { throw ScenesError("The file is damaged.") }
             // Without its recipe a take would make another revision body:
-            // Studio refuses a repeat whose body changed.
+            // Scenes refuses a repeat whose body changed.
             guard let recipe = recipes[take.id] ?? readRecipe(take.id) else {
                 update(take.id) { $0.fail("The take record is missing.", retryable: false) }
                 return
@@ -202,7 +202,7 @@ final class TakeStore {
                 $0.sha256 = answer.sha256
                 $0.lastError = nil
             }
-        } catch let error as StudioError where error.status == 401 {
+        } catch let error as ScenesError where error.status == 401 {
             update(take.id) {
                 $0.status = .pending
                 $0.lastError = error.message
@@ -213,7 +213,7 @@ final class TakeStore {
             }
         } catch is CancellationError {
             update(take.id) { $0.status = .pending }
-        } catch let error as StudioError {
+        } catch let error as ScenesError {
             update(take.id) { $0.fail(error.message, retryable: error.retryable) }
         } catch {
             update(take.id) { $0.fail(error.localizedDescription, retryable: true) }
@@ -310,7 +310,7 @@ final class TakeStore {
         (try? Data(contentsOf: recipeURL(id))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
-    /// Remove the files of takes that Studio has held for a week, and the
+    /// Remove the files of takes that Scenes has held for a week, and the
     /// records of discarded takes.
     private func prune() {
         let limit = Date().addingTimeInterval(-keepUploadedDays * 86400)

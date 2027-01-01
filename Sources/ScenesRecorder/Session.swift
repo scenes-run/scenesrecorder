@@ -20,7 +20,7 @@ final class Session {
         case done
     }
 
-    let project: StudioProject
+    let project: ScenesProject
     let scriptID: String?
     let scriptTitle: String
     let lines: [LinePlan]
@@ -44,7 +44,7 @@ final class Session {
     /// Why the running take does not show only its window: it stays on this Mac.
     private var takeProblem: String?
 
-    /// The state of each line from the shots of Studio when the session started.
+    /// The state of each line from the shots of Scenes when the session started.
     private var shotStates: [LineState]
     private var shotsReadAt: Date?
     var skipCovered = Settings.skipCovered {
@@ -57,7 +57,7 @@ final class Session {
     }
 
     init(
-        project: StudioProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
+        project: ScenesProject, scriptID: String?, scriptTitle: String, lines: [LinePlan],
         shotStates: [LineState], shotsReadAt: Date?, source: CaptureSource, store: TakeStore,
         microphone: Microphone
     ) {
@@ -123,7 +123,7 @@ final class Session {
         sourceProblem = problem
     }
 
-    /// A take that shows other apps never goes to Studio on its own. When its
+    /// A take that shows other apps never goes to Scenes on its own. When its
     /// window is gone, it stops at once.
     private func checkTake(of window: SCWindow) {
         sourceProblem = WindowSizer.problem(with: window, duringTake: true)
@@ -193,8 +193,8 @@ final class Session {
         shotsReadAt = readAt
     }
 
-    /// Approved or in review in Studio, or with a take of this Mac that is
-    /// on its way to Studio.
+    /// Approved or in review in Scenes, or with a take of this Mac that is
+    /// on its way to Scenes.
     func state(of line: LinePlan) -> LineState {
         let base = shotStates.indices.contains(line.index) ? shotStates[line.index] : .open
         return store.state(of: line, project: project.id, base: base, readAt: shotsReadAt)

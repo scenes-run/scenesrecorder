@@ -15,8 +15,8 @@ private func takeJob(_ url: URL) throws -> Data {
     ] as [String: Any])
 }
 
-private func json(_ body: [String: Any], status: Int = 200) throws -> StudioResponse {
-    StudioResponse(status: status, data: try JSONSerialization.data(withJSONObject: body))
+private func json(_ body: [String: Any], status: Int = 200) throws -> ScenesResponse {
+    ScenesResponse(status: status, data: try JSONSerialization.data(withJSONObject: body))
 }
 
 private func fields(_ request: URLRequest) throws -> [String: Any] {
@@ -38,7 +38,7 @@ private actor UploadServer {
         self.sha = sha
     }
 
-    func answer(_ request: URLRequest) throws -> StudioResponse {
+    func answer(_ request: URLRequest) throws -> ScenesResponse {
         let media = ["id": "m", "media_role": "video", "sha256": sha]
         switch (request.httpMethod, request.url?.path) {
         case ("GET", "/api/v1/projects/p"):
@@ -83,8 +83,8 @@ private actor UploadServer {
             if size == 6 {
                 #expect(bytes == Data((received == 3 ? "abc" : "def").utf8))
                 if received == 3 {
-                    // Studio wrote the part, but its answer did not reach the Mac.
-                    throw StudioError("Timeout", retryable: true)
+                    // Scenes wrote the part, but its answer did not reach the Mac.
+                    throw ScenesError("Timeout", retryable: true)
                 }
             }
             if received == size { return try json(media, status: 201) }
@@ -101,12 +101,12 @@ private actor UploadServer {
         case ("GET", "/api/v1/media/m"):
             return try json(media)
         default:
-            throw StudioError("Unexpected upload request.")
+            throw ScenesError("Unexpected upload request.")
         }
     }
 }
 
-@Suite struct StudioUploadTests {
+@Suite struct ScenesUploadTests {
     private var file: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
     }
@@ -116,7 +116,7 @@ private actor UploadServer {
         defer { try? FileManager.default.removeItem(at: url) }
         try Data("abcdef".utf8).write(to: url)
         let server = UploadServer(size: 6, sha: sampleSHA)
-        let client = StudioClient { try await server.answer($0) }
+        let client = ScenesClient { try await server.answer($0) }
         for _ in 0..<2 {
             let receipt = try await client.upload(job: takeJob(url)) { _ in }
             #expect(receipt.revisionID == "r")
@@ -129,7 +129,7 @@ private actor UploadServer {
         #expect(bodies.first == bodies.last)
     }
 
-    @Test func largeTakeStaysBelowRequestLimitEvenWhenStudioSuggestsLargerParts() async throws {
+    @Test func largeTakeStaysBelowRequestLimitEvenWhenScenesSuggestsLargerParts() async throws {
         let url = file
         defer { try? FileManager.default.removeItem(at: url) }
         try Data().write(to: url)
@@ -138,7 +138,7 @@ private actor UploadServer {
         try handle.close()
         let server = UploadServer(
             size: 110_000_000, sha: "57308f535ab67d4ca61dcd39793d541978c08472ac95cc293037614692be1b98")
-        let client = StudioClient { try await server.answer($0) }
+        let client = ScenesClient { try await server.answer($0) }
         _ = try await client.upload(job: takeJob(url)) { _ in }
         #expect(await server.received == 110_000_000)
     }
@@ -148,7 +148,7 @@ private actor UploadServer {
         let url = file
         defer { try? FileManager.default.removeItem(at: url) }
         try Data("abcdef".utf8).write(to: url)
-        let client = StudioClient { request in
+        let client = ScenesClient { request in
             let original = ["id": "m", "media_role": "video", "sha256": sampleSHA]
             switch request.url?.path {
             case "/api/v1/projects/p":
@@ -166,7 +166,7 @@ private actor UploadServer {
             case "/api/v1/media/m":
                 return try json(matching ? original : ["id": "m", "media_role": "video", "sha256": "wrong"])
             default:
-                throw StudioError("Unexpected upload request.")
+                throw ScenesError("Unexpected upload request.")
             }
         }
         let job = try takeJob(url)
@@ -175,7 +175,7 @@ private actor UploadServer {
             #expect(receipt.mediaID == "remix")
             #expect(receipt.sha256 == sampleSHA)
         } else {
-            await #expect(throws: StudioError.self) {
+            await #expect(throws: ScenesError.self) {
                 try await client.upload(job: job) { _ in }
             }
         }

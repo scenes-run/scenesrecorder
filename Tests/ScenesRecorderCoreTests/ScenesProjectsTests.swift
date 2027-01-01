@@ -2,13 +2,13 @@ import Foundation
 import Testing
 @testable import ScenesRecorderCore
 
-private func page(_ json: String) -> StudioResponse {
-    StudioResponse(status: 200, data: Data(json.utf8))
+private func page(_ json: String) -> ScenesResponse {
+    ScenesResponse(status: 200, data: Data(json.utf8))
 }
 
-@Suite struct StudioProjectsTests {
+@Suite struct ScenesProjectsTests {
     @Test func projectsAreNewestFirstAcrossPagesWithoutDiscardedOnes() async throws {
-        let client = StudioClient { request in
+        let client = ScenesClient { request in
             let url = try #require(request.url)
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
             switch query?.first(where: { $0.name == "offset" })?.value {
@@ -29,7 +29,7 @@ private func page(_ json: String) -> StudioResponse {
                     ],"next_offset":null}
                     """)
             default:
-                throw StudioError("Unexpected project page.")
+                throw ScenesError("Unexpected project page.")
             }
         }
 
@@ -40,7 +40,7 @@ private func page(_ json: String) -> StudioResponse {
     }
 
     @Test func scriptUsesOnlyAudibleVoiceoversAndAllPagesOfTakes() async throws {
-        let client = StudioClient { request in
+        let client = ScenesClient { request in
             let url = try #require(request.url)
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             func values(_ name: String) -> [String] { query.filter { $0.name == name }.compactMap(\.value) }
@@ -92,14 +92,14 @@ private func page(_ json: String) -> StudioResponse {
                         ]}
                         """)
                 default:
-                    throw StudioError("Unexpected revision page.")
+                    throw ScenesError("Unexpected revision page.")
                 }
             case "/api/v1/revisions/r2":
                 return page("""
                     {"revision":{"text_content":"### [8s] B1-L1 — Demo\\nSay: Start.\\nShow: Demo."}}
                     """)
             default:
-                throw StudioError("Unexpected project request.")
+                throw ScenesError("Unexpected project request.")
             }
         }
 

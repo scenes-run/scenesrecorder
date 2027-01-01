@@ -14,22 +14,22 @@ enum RecorderKeychain {
 
     private static func check(_ status: OSStatus) throws {
         guard status == errSecSuccess else {
-            throw StudioError("Cannot access the login keychain (\(status)).")
+            throw ScenesError("Cannot access the login keychain (\(status)).")
         }
     }
 
-    static func read() throws -> StudioCredentials? {
+    static func read() throws -> ScenesCredentials? {
         var search = query
         search[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(search as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         try check(status)
-        guard let data = result as? Data else { throw StudioError.signedOut }
-        return try JSONDecoder().decode(StudioCredentials.self, from: data)
+        guard let data = result as? Data else { throw ScenesError.signedOut }
+        return try JSONDecoder().decode(ScenesCredentials.self, from: data)
     }
 
-    static func save(_ credentials: StudioCredentials?) throws {
+    static func save(_ credentials: ScenesCredentials?) throws {
         guard let credentials else {
             let status = SecItemDelete(query as CFDictionary)
             if status != errSecItemNotFound { try check(status) }
@@ -63,8 +63,8 @@ final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProvid
 
     /// Throws `CancellationError` when the person closes the browser window
     /// or when the task of this call is cancelled.
-    func signIn() async throws -> StudioCredentials {
-        let login = try await StudioLogin.begin()
+    func signIn() async throws -> ScenesCredentials {
+        let login = try await ScenesLogin.begin()
         let url = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 answer = continuation
@@ -83,7 +83,7 @@ final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProvid
         guard !Task.isCancelled else { return finish(.failure(CancellationError())) }
         // The system calls back on any queue: the closure must not be isolated.
         let browser = ASWebAuthenticationSession(
-            url: url, callback: .customScheme(StudioLogin.scheme)
+            url: url, callback: .customScheme(ScenesLogin.scheme)
         ) { @Sendable [weak self] url, error in
             let result: Result<URL, Error>
             if let url {
@@ -91,13 +91,13 @@ final class BrowserLogin: NSObject, ASWebAuthenticationPresentationContextProvid
             } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
                 result = .failure(CancellationError())
             } else {
-                result = .failure(StudioError("The browser could not complete sign-in."))
+                result = .failure(ScenesError("The browser could not complete sign-in."))
             }
             Task { @MainActor in self?.finish(result) }
         }
         browser.presentationContextProvider = self
         self.browser = browser
-        if !browser.start() { finish(.failure(StudioError("Could not open the browser."))) }
+        if !browser.start() { finish(.failure(ScenesError("Could not open the browser."))) }
     }
 
     /// The first answer counts: a cancelled browser session can also call back.

@@ -20,19 +20,19 @@ final class AppModel {
     let microphone = Microphone()
     let updater = Updater()
 
-    private var connection: StudioSession?
-    var account: StudioAccount?
+    private var connection: ScenesSession?
+    var account: ScenesAccount?
     var connecting = false
     /// The sign-in that waits for the browser.
-    private(set) var browserLogin: Task<StudioCredentials, Error>?
+    private(set) var browserLogin: Task<ScenesCredentials, Error>?
     var loginError: String?
     var restoreFailed = false
 
-    var projects: Load<[StudioProject]> = .idle
+    var projects: Load<[ScenesProject]> = .idle
     var bundle: Load<ProjectBundle> = .idle
     var projectID: String? = Settings.lastProjectID
     var scriptID: String? = Settings.lastScriptID
-    /// A script opened from a file instead of Studio.
+    /// A script opened from a file instead of Scenes.
     var localScript: (name: String, text: String)?
 
     var sources: [CaptureSource] = []
@@ -74,7 +74,7 @@ final class AppModel {
         HotkeyCenter.shared.reload()
     }
 
-    // MARK: Studio
+    // MARK: Scenes
 
     func connect(interactive: Bool = false) async {
         guard !connecting, account == nil, session == nil else { return }
@@ -83,10 +83,10 @@ final class AppModel {
         restoreFailed = false
         defer { connecting = false }
         do {
-            let credentials: StudioCredentials
+            let credentials: ScenesCredentials
             if interactive {
                 guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0 is RecorderPanel }) else {
-                    throw StudioError("Open the recorder window to sign in.")
+                    throw ScenesError("Open the recorder window to sign in.")
                 }
                 let login = Task { try await BrowserLogin(window: window).signIn() }
                 browserLogin = login
@@ -98,16 +98,16 @@ final class AppModel {
                 guard let saved = try RecorderKeychain.read() else { return }
                 credentials = saved
             }
-            let auth = StudioSession(credentials, save: RecorderKeychain.save)
+            let auth = ScenesSession(credentials, save: RecorderKeychain.save)
             connection = auth
-            let client = StudioClient(session: auth)
+            let client = ScenesClient(session: auth)
             let identity = try await client.account()
             account = identity
             if identity.canUpload { store.connect(client, owner: identity.owner) }
         } catch is CancellationError {
             return
         } catch {
-            if (error as? StudioError)?.status == 401 {
+            if (error as? ScenesError)?.status == 401 {
                 authorizationEnded()
             } else {
                 restoreFailed = connection != nil || !interactive
@@ -156,7 +156,7 @@ final class AppModel {
     }
 
     private func authorizationEnded() {
-        loginError = StudioError.signedOut.message
+        loginError = ScenesError.signedOut.message
         if session == nil && !starting {
             resetAccount()
         } else {
@@ -165,7 +165,7 @@ final class AppModel {
     }
 
     /// The demo project in place of an account, for `Screenshots`.
-    func showDemo(projects items: [StudioProject] = [Demo.bundle.project]) {
+    func showDemo(projects items: [ScenesProject] = [Demo.bundle.project]) {
         account = Demo.account
         projects = .loaded(items)
         bundle = .loaded(Demo.bundle)
@@ -179,7 +179,7 @@ final class AppModel {
         if case .loading = projects { return }
         projects = .loading
         do {
-            let items = try await StudioClient(session: connection).projects()
+            let items = try await ScenesClient(session: connection).projects()
             guard self.connection === connection else { return }
             projects = .loaded(items)
             if projectID == nil || !items.contains(where: { $0.id == projectID }) {
@@ -188,7 +188,7 @@ final class AppModel {
             if let projectID { await selectProject(projectID) }
         } catch {
             guard self.connection === connection else { return }
-            if (error as? StudioError)?.status == 401 { authorizationEnded() }
+            if (error as? ScenesError)?.status == 401 { authorizationEnded() }
             else { projects = .failed(error.localizedDescription) }
         }
     }
@@ -199,12 +199,12 @@ final class AppModel {
         Settings.lastProjectID = id
         bundle = .loading
         do {
-            let loaded = try await StudioClient(session: connection).project(id)
+            let loaded = try await ScenesClient(session: connection).project(id)
             guard self.connection === connection, projectID == id else { return }
             show(loaded)
         } catch {
             guard self.connection === connection, projectID == id else { return }
-            if (error as? StudioError)?.status == 401 { authorizationEnded() }
+            if (error as? ScenesError)?.status == 401 { authorizationEnded() }
             else { bundle = .failed(error.localizedDescription) }
         }
     }
@@ -218,12 +218,12 @@ final class AppModel {
     }
 
     /// Read the projects and the scripts again when the person comes back to the
-    /// setup: they can have new, rejected, or discarded ones in Studio.
+    /// setup: they can have new, rejected, or discarded ones in Scenes.
     func refreshSetup() async {
         guard let connection, let id = projectID, session == nil, !starting,
               case .loaded = projects, let read = bundle.value?.readAt, read.timeIntervalSinceNow < -20
         else { return }
-        let client = StudioClient(session: connection)
+        let client = ScenesClient(session: connection)
         async let items = client.projects()
         async let loaded = client.project(id)
         guard let (items, loaded) = try? await (items, loaded),
@@ -232,15 +232,15 @@ final class AppModel {
         if projectID == id, case .loaded = bundle { show(loaded) }
     }
 
-    /// Read the shots and their takes from Studio again (approvals, reviews),
+    /// Read the shots and their takes from Scenes again (approvals, reviews),
     /// and give the new line states to the session.
-    func syncStudio() async {
+    func syncScenes() async {
         guard let connection, let id = projectID, !syncing else { return }
         syncing = true
         syncError = nil
         defer { syncing = false }
         do {
-            let loaded = try await StudioClient(session: connection).project(id)
+            let loaded = try await ScenesClient(session: connection).project(id)
             guard self.connection === connection, projectID == id else { return }
             bundle = .loaded(loaded)
             if let session, session.project.id == id {
@@ -249,7 +249,7 @@ final class AppModel {
         } catch {
             guard self.connection === connection else { return }
             syncError = error.localizedDescription
-            if (error as? StudioError)?.status == 401 { authorizationEnded() }
+            if (error as? ScenesError)?.status == 401 { authorizationEnded() }
         }
     }
 
@@ -259,12 +259,12 @@ final class AppModel {
         Settings.lastScriptID = id
     }
 
-    var project: StudioProject? {
+    var project: ScenesProject? {
         guard let projectID else { return nil }
         return projects.value?.first { $0.id == projectID } ?? bundle.value?.project
     }
 
-    var script: StudioScript? {
+    var script: ScenesScript? {
         bundle.value?.scripts.first { $0.id == scriptID }
     }
 
@@ -401,7 +401,7 @@ final class AppModel {
         }
     }
 
-    /// The states of the lines: the shots of Studio and the takes of this Mac.
+    /// The states of the lines: the shots of Scenes and the takes of this Mac.
     var lineStates: [LineState] {
         lineStates(for: lines)
     }

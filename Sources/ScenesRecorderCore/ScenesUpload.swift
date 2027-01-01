@@ -45,7 +45,7 @@ private struct CreatedRevision: Decodable {
     let revision: Revision
 }
 
-private func decode<T: Decodable>(_ type: T.Type, from response: StudioResponse) throws -> T {
+private func decode<T: Decodable>(_ type: T.Type, from response: ScenesResponse) throws -> T {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     return try decoder.decode(type, from: response.data)
@@ -60,7 +60,7 @@ private func digest(_ file: FileHandle) throws -> String {
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
-extension StudioClient {
+extension ScenesClient {
     /// Attach a finished take to its shot. Only a verified original earns a receipt.
     public func upload(job: Data, onProgress: @Sendable (UploadProgress) -> Void) async throws -> UploadReceipt {
         guard let fields = try JSONSerialization.jsonObject(with: job) as? [String: Any],
@@ -70,15 +70,15 @@ extension StudioClient {
               let label = fields["label"] as? String, !label.isEmpty,
               var shot = fields["shot"] as? [String: Any], let code = shot["code"] as? String, !code.isEmpty,
               let recipe = fields["recipe"] as? [String: Any]
-        else { throw StudioError("The take record is incomplete.") }
+        else { throw ScenesError("The take record is incomplete.") }
         let status = fields["status"] as? String ?? "review"
-        guard status == "draft" || status == "review" else { throw StudioError("Invalid take status.") }
+        guard status == "draft" || status == "review" else { throw ScenesError("Invalid take status.") }
         let url = URL(fileURLWithPath: path)
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let size = try file.seekToEnd()
-        guard size > 0 else { throw StudioError("The take is empty.") }
-        guard size <= 5 * 1024 * 1024 * 1024 else { throw StudioError("The take exceeds the 5 GiB limit.") }
+        guard size > 0 else { throw ScenesError("The take is empty.") }
+        guard size <= 5 * 1024 * 1024 * 1024 else { throw ScenesError("The take exceeds the 5 GiB limit.") }
         try file.seek(toOffset: 0)
         let sha = try digest(file)
         if let title = shot["title"] as? String {
@@ -94,7 +94,7 @@ extension StudioClient {
                 file, filename: url.lastPathComponent, size: Int(size), onProgress: onProgress)
         }
         guard media.sha256 == sha, media.mediaRole == "video", media.id.wholeMatch(of: /[a-zA-Z0-9_-]+/) != nil
-        else { throw StudioError("The uploaded video did not match the take's SHA-256.") }
+        else { throw ScenesError("The uploaded video did not match the take's SHA-256.") }
         onProgress(UploadProgress(sent: Int64(size), total: Int64(size)))
 
         let body: [String: Any] = [
@@ -106,17 +106,17 @@ extension StudioClient {
             "POST", "/api/v1/projects/\(projectID)/revisions",
             body: JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]))
         let revision = try decode(CreatedRevision.self, from: result).revision
-        // Studio can substitute the project audio. In that case the recipe
+        // Scenes can substitute the project audio. In that case the recipe
         // identifies the original video, which must still be available.
         if revision.mediaId != media.id {
             guard let replacement = revision.recipe.audioReplacement,
                   replacement.originalMediaId == media.id, replacement.originalSha256 == sha
-            else { throw StudioError("The revision does not refer to the original take.") }
+            else { throw ScenesError("The revision does not refer to the original take.") }
         }
         let original = try await request("GET", "/api/v1/media/\(media.id)")
         let stored = try decode(Media.self, from: original)
         guard stored.id == media.id, stored.sha256 == sha else {
-            throw StudioError("The stored take has a different SHA-256.")
+            throw ScenesError("The stored take has a different SHA-256.")
         }
         return UploadReceipt(revisionID: revision.id, mediaID: revision.mediaId, sha256: sha)
     }
@@ -134,7 +134,7 @@ extension StudioClient {
         let path = "/api/v1/projects/\(projectID)"
         let response = try await request("GET", path, query: ["include": "shots"])
         let detail = try JSONDecoder().decode(Detail.self, from: response.data)
-        guard detail.project.id == projectID else { throw StudioError("The project ID changed.") }
+        guard detail.project.id == projectID else { throw ScenesError("The project ID changed.") }
         var stages = detail.project.stages
         if !stages.contains("shots") {
             stages.insert("shots", at: stages.firstIndex(of: "edit") ?? stages.endIndex)
@@ -153,7 +153,7 @@ extension StudioClient {
         return try decode(Matches.self, from: response).items.first { $0.mediaRole == "video" && $0.sha256 == sha }
     }
 
-    /// Use Studio's resumable transfer protocol. Never send a whole large file,
+    /// Use Scenes's resumable transfer protocol. Never send a whole large file,
     /// even if the service advertises parts above the 100 MB request limit.
     private func sendVideo(
         _ file: FileHandle, filename: String, size: Int, onProgress: @Sendable (UploadProgress) -> Void
@@ -167,7 +167,7 @@ extension StudioClient {
         let session = try decode(UploadSession.self, from: response)
         let path = session.uploadPath
         guard path.wholeMatch(of: #/\/api\/v1\/media\/uploads\/[A-Za-z0-9_-]+/#) != nil, session.partBytes > 0
-        else { throw StudioError("Scenes.run sent an invalid upload session.") }
+        else { throw ScenesError("Scenes.run sent an invalid upload session.") }
         let partSize = min(session.partBytes, 8 * 1024 * 1024)
         var offset = 0
         var failures = 0
@@ -183,23 +183,23 @@ extension StudioClient {
             } else {
                 try file.seek(toOffset: UInt64(offset))
                 guard let block = try file.read(upToCount: count), block.count == count else {
-                    throw StudioError("The take changed during the upload.")
+                    throw ScenesError("The take changed during the upload.")
                 }
                 bytes = block
                 range = "bytes \(offset)-\(offset + count - 1)/\(size)"
             }
-            let answer: StudioResponse
+            let answer: ScenesResponse
             do {
                 answer = try await request("PUT", path, body: bytes, headers: [
                     "Content-Type": "application/octet-stream", "Content-Range": range,
                     "Content-Length": String(bytes.count),
                 ])
-            } catch let error as StudioError {
+            } catch let error as ScenesError {
                 // Ingest consumes the session. If the final answer was lost,
                 // the next queue attempt can now find this video by digest.
-                if error.status == 404 { throw StudioError("The upload session ended.", retryable: true) }
+                if error.status == 404 { throw ScenesError("The upload session ended.", retryable: true) }
                 guard error.retryable || error.status == 409 else { throw error }
-                guard failures < 3 else { throw StudioError("Upload interrupted.", retryable: true) }
+                guard failures < 3 else { throw ScenesError("Upload interrupted.", retryable: true) }
                 failures += 1
                 try await Task.sleep(for: .milliseconds(250 << (failures - 1)))
                 probe = true
@@ -209,7 +209,7 @@ extension StudioClient {
             let received = try decode(Progress.self, from: answer).received
             guard answer.status == 202, received < size,
                   received == offset + count || (probe && received == offset)
-            else { throw StudioError("Scenes.run returned an invalid upload offset.") }
+            else { throw ScenesError("Scenes.run returned an invalid upload offset.") }
             probe = false
             if received > offset {
                 failures = 0

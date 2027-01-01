@@ -58,7 +58,7 @@ struct TakesView: View {
     }
 }
 
-/// Reads the approvals and reviews from Studio again.
+/// Reads the approvals and reviews from Scenes again.
 private struct SyncButton: View {
     let model: AppModel
 
@@ -70,7 +70,7 @@ private struct SyncButton: View {
                 symbol: "arrow.triangle.2.circlepath", label: "Sync with Scenes.run",
                 tint: model.syncError == nil ? Theme.muted : Theme.record
             ) {
-                Task { await model.syncStudio() }
+                Task { await model.syncScenes() }
             }
             .disabled(model.projectID == nil)
         }
@@ -154,7 +154,7 @@ struct TakeStatusIcon: View {
             case .uploaded:
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
             case .uploading:
-                // Studio stores the file after its last byte: the spinner is back.
+                // Scenes stores the file after its last byte: the spinner is back.
                 if let progress, progress.sent < progress.total {
                     ProgressRing(fraction: progress.fraction)
                 } else {

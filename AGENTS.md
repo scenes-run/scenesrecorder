@@ -1,23 +1,23 @@
 # ScenesRecorder agent instructions
 
 ScenesRecorder is a native macOS app (Swift 6, SwiftUI, ScreenCaptureKit)
-that records one screen take for each line of a Studio recording script and
-uploads it to Studio. Read `README.md` first.
+that records one screen take for each line of a Scenes recording script and
+uploads it to Scenes. Read `README.md` first.
 
 ## Principles
 
-- Never lose a take. A file stays on disk until Studio holds it with the same
+- Never lose a take. A file stays on disk until Scenes holds it with the same
   SHA-256. Do not add a path that deletes a file before that, except a
   person's explicit discard (to the Trash).
-- Send nothing to Studio without the person's action. Automatic uploads are
+- Send nothing to Scenes without the person's action. Automatic uploads are
   only for takes that the person finished.
 - The UI is small, dark, and quiet. No help text, no taglines. A shortcut
   shows as keycaps on its control.
-- Keep the script parser equal to the Studio prompter parser. Update
+- Keep the script parser equal to the Scenes prompter parser. Update
   `Sources/ScenesRecorderCore/RecordingScript.swift` and its tests when the
   script format changes.
 - The system sound is always the first audio track of a take, and the
-  microphone the second: Studio plays and measures only the first one.
+  microphone the second: Scenes plays and measures only the first one.
 - An installed app updates only to a release with the same bundle ID and
   Developer ID team, and with `ScenesRecorder.dmg` as its disk image. Do not
   change these: the installed apps could not update again.
@@ -28,10 +28,10 @@ uploads it to Studio. Read `README.md` first.
 - The app is ScenesRecorder. Keep the wire names `studiorecorder.recipe/v1`,
   `"provider": "studiorecorder"`, and `studiorecorder-take-` unchanged:
   existing takes use them.
-- Texts for users say Scenes.run. The code and these instructions say Studio.
+- Texts for users say Scenes.run. The code and these instructions say Scenes.
 - A take that shows another app, or whose window closed, is never uploaded
   without the person's action.
-- Use the native Studio client in `ScenesRecorderCore`. Keep tokens in the
+- Use the native Scenes client in `ScenesRecorderCore`. Keep tokens in the
   keychain and uploads in the workspace of the user who recorded the take.
 
 ## Checks

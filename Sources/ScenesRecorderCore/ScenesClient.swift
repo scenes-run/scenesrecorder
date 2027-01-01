@@ -3,7 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public struct StudioError: LocalizedError {
+public struct ScenesError: LocalizedError {
     public let message: String
     public let status: Int?
     public let retryable: Bool
@@ -15,26 +15,26 @@ public struct StudioError: LocalizedError {
     }
 
     public var errorDescription: String? { message }
-    public static let signedOut = StudioError("Sign in to Scenes.run again.", status: 401)
+    public static let signedOut = ScenesError("Sign in to Scenes.run again.", status: 401)
 }
 
-struct StudioResponse: Sendable {
+struct ScenesResponse: Sendable {
     let status: Int
     let data: Data
 
     func checked() throws -> Self {
         guard (200..<300).contains(status) else {
-            if status == 401 { throw StudioError.signedOut }
+            if status == 401 { throw ScenesError.signedOut }
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let detail = json?["detail"] as? String ?? "Scenes.run returned HTTP \(status)."
-            throw StudioError(String(detail.prefix(300)), status: status,
+            throw ScenesError(String(detail.prefix(300)), status: status,
                               retryable: status >= 500 || [408, 429].contains(status))
         }
         return self
     }
 }
 
-typealias Transport = @Sendable (URLRequest) async throws -> StudioResponse
+typealias Transport = @Sendable (URLRequest) async throws -> ScenesResponse
 
 /// Never follow redirects with a token, a code verifier or part of a recording.
 private final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -46,7 +46,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-enum StudioHTTP {
+enum ScenesHTTP {
     static let origin = URL(string: "https://app.scenes.run")!
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -56,19 +56,19 @@ enum StudioHTTP {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
-    static func send(_ request: URLRequest) async throws -> StudioResponse {
+    static func send(_ request: URLRequest) async throws -> ScenesResponse {
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-            return StudioResponse(status: http.statusCode, data: data)
+            return ScenesResponse(status: http.statusCode, data: data)
         } catch is URLError {
             try Task.checkCancellation()
-            throw StudioError("Could not reach Scenes.run.", retryable: true)
+            throw ScenesError("Could not reach Scenes.run.", retryable: true)
         }
     }
 }
 
-public struct StudioAccount: Sendable {
+public struct ScenesAccount: Sendable {
     public struct Owner: Codable, Sendable, Equatable {
         public let userID: String
         public let workspaceID: String
@@ -79,33 +79,33 @@ public struct StudioAccount: Sendable {
     public let canUpload: Bool
 }
 
-public struct StudioClient: Sendable {
-    let origin = StudioHTTP.origin
+public struct ScenesClient: Sendable {
+    let origin = ScenesHTTP.origin
     private let send: Transport
 
     init(send: @escaping Transport) {
         self.send = send
     }
 
-    public init(session: StudioSession) {
+    public init(session: ScenesSession) {
         send = { try await session.send($0) }
     }
 
     func request(
         _ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil,
         headers: [String: String] = [:], include: [String] = []
-    ) async throws -> StudioResponse {
+    ) async throws -> ScenesResponse {
         guard path.hasPrefix("/api/v1/"),
               var components = URLComponents(string: origin.absoluteString + path),
               components.query == nil, components.fragment == nil
-        else { throw StudioError("Invalid Scenes.run address.") }
+        else { throw ScenesError("Invalid Scenes.run address.") }
         let items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
             + include.map { URLQueryItem(name: "include", value: $0) }
         if !items.isEmpty {
             components.queryItems = items
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
-        guard let url = components.url else { throw StudioError("Invalid Scenes.run address.") }
+        guard let url = components.url else { throw ScenesError("Invalid Scenes.run address.") }
         var request = URLRequest(url: url, timeoutInterval: method == "PUT" ? 300 : 120)
         request.httpMethod = method
         request.httpBody = body
@@ -116,7 +116,7 @@ public struct StudioClient: Sendable {
         return try await send(request).checked()
     }
 
-    public func account() async throws -> StudioAccount {
+    public func account() async throws -> ScenesAccount {
         struct Me: Decodable {
             struct Named: Decodable {
                 let id: String
@@ -130,9 +130,9 @@ public struct StudioClient: Sendable {
         let response = try await request("GET", "/api/v1/me")
         let me = try JSONDecoder().decode(Me.self, from: response.data)
         guard let workspace = me.workspaces.first(where: { $0.id == me.workspace_id }) else {
-            throw StudioError("This workspace is no longer available.")
+            throw ScenesError("This workspace is no longer available.")
         }
-        return StudioAccount(
+        return ScenesAccount(
             owner: .init(userID: me.user.id, workspaceID: workspace.id), user: me.user.name,
             workspace: workspace.name, canUpload: me.capabilities.contains("produce"))
     }

@@ -30,7 +30,7 @@ private func release(tag: String = "v0.1.20", asset: String = "ScenesRecorder.dm
 
     @Test func refusesAReleaseThatTheAppCannotCheck() {
         #expect(release(digest: "null") == nil)
-        #expect(release(asset: "StudioRecorder.dmg") == nil)
+        #expect(release(asset: "ScenesRecorder.dmg") == nil)
         #expect(release(tag: "nightly") == nil)
     }
 }

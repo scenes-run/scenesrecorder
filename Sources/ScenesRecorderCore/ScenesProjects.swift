@@ -1,6 +1,6 @@
 import Foundation
 
-public struct StudioProject: Identifiable, Hashable, Sendable, Decodable {
+public struct ScenesProject: Identifiable, Hashable, Sendable, Decodable {
     public let id: String
     public let slug: String
     public let title: String
@@ -20,7 +20,7 @@ public struct StudioProject: Identifiable, Hashable, Sendable, Decodable {
     }
 }
 
-public struct StudioScript: Identifiable, Hashable, Sendable {
+public struct ScenesScript: Identifiable, Hashable, Sendable {
     public let id: String
     public let label: String
     public let status: String
@@ -29,8 +29,8 @@ public struct StudioScript: Identifiable, Hashable, Sendable {
 }
 
 public struct ProjectBundle: Sendable {
-    public let project: StudioProject
-    public let scripts: [StudioScript]
+    public let project: ScenesProject
+    public let scripts: [ScenesScript]
     public let clips: [VoiceClip]
     public let shots: [ShotInfo]
     /// Only takes uploaded before this read are covered by the shot states.
@@ -39,12 +39,12 @@ public struct ProjectBundle: Sendable {
 }
 
 private struct ProjectPage: Decodable {
-    let items: [StudioProject]
+    let items: [ScenesProject]
     let next_offset: Int?
 }
 
 private struct ProjectDetail: Decodable {
-    let project: StudioProject
+    let project: ScenesProject
     let shots: [ShotInfo]
     let audio_clips: [AudioClip]
 }
@@ -88,7 +88,7 @@ private struct ScriptDetail: Decodable {
     let revision: Text
 }
 
-private let studioDecoder = {
+private let scenesDecoder = {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom { decoder in
         let stamp = try decoder.singleValueContainer().decode(String.self)
@@ -97,16 +97,16 @@ private let studioDecoder = {
     return decoder
 }()
 
-extension StudioClient {
+extension ScenesClient {
     /// The projects that are not discarded, newest first.
-    public func projects() async throws -> [StudioProject] {
-        var projects: [StudioProject] = []
+    public func projects() async throws -> [ScenesProject] {
+        var projects: [ScenesProject] = []
         var offset = 0
         while true {
             let response = try await request("GET", "/api/v1/projects", query: [
                 "limit": "200", "offset": String(offset),
             ])
-            let page = try studioDecoder.decode(ProjectPage.self, from: response.data)
+            let page = try scenesDecoder.decode(ProjectPage.self, from: response.data)
             projects += page.items.filter { $0.status != "discarded" }
             guard let next = page.next_offset, next > offset, !page.items.isEmpty else {
                 return projects.sorted { $0.createdAt > $1.createdAt }
@@ -119,7 +119,7 @@ extension StudioClient {
         let readAt = Date()
         // The default overview omits both the full shots and the timeline.
         let response = try await request("GET", "/api/v1/projects/\(id)", include: ["shots", "audio_clips"])
-        let detail = try studioDecoder.decode(ProjectDetail.self, from: response.data)
+        let detail = try scenesDecoder.decode(ProjectDetail.self, from: response.data)
         let pid = detail.project.id
         async let shots = shotStates(detail.shots, project: pid)
         async let scripts = recordingScripts(project: pid)
@@ -137,11 +137,11 @@ extension StudioClient {
         var seen = Set<String>()
         while true {
             let response = try await request("GET", "/api/v1/projects/\(id)/revisions", query: query)
-            let page = try studioDecoder.decode(RevisionPage<Item>.self, from: response.data)
+            let page = try scenesDecoder.decode(RevisionPage<Item>.self, from: response.data)
             items += page.items
             guard let cursor = page.next_cursor, !cursor.isEmpty, !page.items.isEmpty else { return items }
             guard seen.insert(cursor).inserted else {
-                throw StudioError("Scenes.run repeated a page of revisions.", retryable: true)
+                throw ScenesError("Scenes.run repeated a page of revisions.", retryable: true)
             }
             query["cursor"] = cursor
         }
@@ -158,13 +158,13 @@ extension StudioClient {
         }
     }
 
-    private func recordingScripts(project: String) async throws -> [StudioScript] {
+    private func recordingScripts(project: String) async throws -> [ScenesScript] {
         // Some projects have a custom stage for script revisions.
         async let byStage: [ScriptRevision] = revisions(project, filters: ["stage": "script"])
         async let byKind: [ScriptRevision] = revisions(project, filters: ["revision_kind": "script"])
         let rows = try await byStage + byKind
         var seen = Set<String>()
-        var scripts: [StudioScript] = []
+        var scripts: [ScenesScript] = []
         for row in rows.sorted(by: { $0.created_at > $1.created_at }) {
             guard row.status != "rejected", seen.insert(row.id).inserted else { continue }
             var text = row.text_content
@@ -173,7 +173,7 @@ extension StudioClient {
                 text = try JSONDecoder().decode(ScriptDetail.self, from: response.data).revision.text_content
             }
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            scripts.append(StudioScript(
+            scripts.append(ScenesScript(
                 id: row.id, label: row.label, status: row.status, version: row.version_number, text: text))
         }
         return scripts
