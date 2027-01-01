@@ -1,35 +1,6 @@
+import Foundation
 import Testing
 @testable import ScenesRecorderCore
-
-private let script = """
----
-title: "Validation tour"
----
-
-Notes for the voice: calm, close to the microphone.
-
-## Morning check
-
-### [8s] Open the queue
-Say: Every morning, the agents leave new work for me.
-
-Show: Open [Validation](https://app.scenes.run/validation).
-Scroll slowly down the grid.
-
-### [~1m 5s]
-**Show:** Click **Review all**.
-**Say:** Focus mode shows one item at a time.
-
-## Approval
-
-[1:30] Approve the take #
-Press `A`.
-```
-[2s] not a cue
-Say: not a field
-```
-
-"""
 
 private struct Fields: Equatable {
     var label: String
@@ -52,7 +23,9 @@ private func cue(_ label: String) -> ScriptCue {
 }
 
 @Suite struct ParseRecordingScriptTests {
-    @Test func readsLinesFieldsDurationsAndPlannedStarts() {
+    @Test func readsLinesFieldsDurationsAndPlannedStarts() throws {
+        let url = try #require(Bundle.module.url(forResource: "recording-script", withExtension: "md"))
+        let script = try String(contentsOf: url, encoding: .utf8)
         let parsed = parseRecordingScript(script)
         #expect(parsed.title == "Validation tour")
         #expect(parsed.totalS == 8 + 65 + 90)

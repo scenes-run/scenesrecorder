@@ -6,7 +6,11 @@ let package = Package(
     platforms: [.macOS(.v15)],
     targets: [
         .target(name: "ScenesRecorderCore"),
-        .testTarget(name: "ScenesRecorderCoreTests", dependencies: ["ScenesRecorderCore"]),
+        .testTarget(
+            name: "ScenesRecorderCoreTests",
+            dependencies: ["ScenesRecorderCore"],
+            resources: [.copy("Fixtures/recording-script.md")]
+        ),
     ]
 )
 
