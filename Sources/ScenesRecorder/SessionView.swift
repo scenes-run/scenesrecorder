@@ -234,6 +234,11 @@ private struct CurrentLine: View {
     let scale: Double
 
     var body: some View {
+        // The timeline runs on each frame of a take: parse the texts outside it.
+        let show = line.show.isEmpty ? nil : markdown(line.show)
+        let sentences = line.sentences.isEmpty
+            ? [Sentence(text: plainText(line.say), startS: 0, durationS: line.plannedS, mediaID: nil)]
+            : line.sentences
         TimelineView(.animation(paused: session.takeStart == nil)) { context in
             let elapsed = session.takeStart.map { context.date.timeIntervalSince($0) }
             VStack(alignment: .leading, spacing: 12) {
@@ -270,8 +275,8 @@ private struct CurrentLine: View {
                     LineClockText(line: line, elapsed: elapsed, closing: session.phase.isClosing)
                 }
                 LineClock(line: line, elapsed: elapsed)
-                if !line.show.isEmpty {
-                    Text(markdown(line.show))
+                if let show {
+                    Text(show)
                         .font(.system(size: 15 * scale, weight: .medium))
                         .foregroundStyle(Theme.text)
                         .tint(Theme.accent)
@@ -279,7 +284,8 @@ private struct CurrentLine: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ReadingText(line: line, elapsed: elapsed, scale: elapsed == nil ? scale : scale * 1.08)
+                ReadingText(line: line, sentences: sentences, elapsed: elapsed,
+                            scale: elapsed == nil ? scale : scale * 1.08)
                 if let error = session.error, error != session.sourceProblem {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .stageText(11.5, color: Theme.record)
@@ -405,6 +411,7 @@ private struct LineClock: View {
 /// word being read in the accent colour, the rest muted.
 private struct ReadingText: View {
     let line: LinePlan
+    let sentences: [Sentence]
     let elapsed: Double?
     let scale: Double
 
@@ -417,9 +424,6 @@ private struct ReadingText: View {
     }
 
     private var attributed: AttributedString {
-        let sentences = line.sentences.isEmpty
-            ? [Sentence(text: plainText(line.say), startS: 0, durationS: line.plannedS, mediaID: nil)]
-            : line.sentences
         guard let elapsed else {
             return AttributedString(
                 sentences.map(\.text).joined(separator: " "), attributes: .init([.foregroundColor: NSColor(Theme.muted)]))

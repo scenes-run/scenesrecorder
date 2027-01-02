@@ -51,12 +51,20 @@ private func decode<T: Decodable>(_ type: T.Type, from response: ScenesResponse)
     return try decoder.decode(type, from: response.data)
 }
 
-private func digest(_ file: FileHandle) throws -> String {
+#if !canImport(ObjectiveC)
+private func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body() }
+#endif
+
+/// The SHA-256 of FILE from its current offset, in hexadecimal digits.
+public func sha256(of file: FileHandle) throws -> String {
     var hash = SHA256()
-    while let block = try file.read(upToCount: 1024 * 1024), !block.isEmpty {
+    // Without the pool, all the blocks stay in memory until the end.
+    while try autoreleasepool(invoking: {
         try Task.checkCancellation()
+        guard let block = try file.read(upToCount: 1024 * 1024), !block.isEmpty else { return false }
         hash.update(data: block)
-    }
+        return true
+    }) {}
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
@@ -80,7 +88,7 @@ extension ScenesClient {
         guard size > 0 else { throw ScenesError("The take is empty.") }
         guard size <= 5 * 1024 * 1024 * 1024 else { throw ScenesError("The take exceeds the 5 GiB limit.") }
         try file.seek(toOffset: 0)
-        let sha = try digest(file)
+        let sha = try sha256(of: file)
         if let title = shot["title"] as? String {
             shot["title"] = String(title.unicodeScalars.prefix(200))
         }
@@ -104,7 +112,7 @@ extension ScenesClient {
         ]
         let result = try await request(
             "POST", "/api/v1/projects/\(projectID)/revisions",
-            body: JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]))
+            body: JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), repeatable: true)
         let revision = try decode(CreatedRevision.self, from: result).revision
         // Scenes can substitute the project audio. In that case the recipe
         // identifies the original video, which must still be available.
@@ -143,7 +151,7 @@ extension ScenesClient {
         if let shot = detail.shots.first(where: { $0.code.caseInsensitiveCompare(code) == .orderedSame }) {
             return shot.id
         }
-        let created = try await request("POST", path + "/shots", body: body)
+        let created = try await request("POST", path + "/shots", body: body, repeatable: true)
         return try JSONDecoder().decode(CreatedShot.self, from: created.data).shot.id
     }
 

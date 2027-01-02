@@ -106,6 +106,45 @@ private actor UploadServer {
     }
 }
 
+private actor Calls {
+    var bodies: [Data?] = []
+
+    /// The count of requests with this one.
+    func add(_ request: URLRequest) -> Int {
+        bodies.append(request.httpBody)
+        return bodies.count
+    }
+}
+
+@Suite struct ScenesRetryTests {
+    @Test(arguments: [("GET", false), ("POST", true)])
+    func repeatableRequestSurvivesLostReplies(method: String, repeatable: Bool) async throws {
+        let calls = Calls()
+        let client = ScenesClient { request in
+            switch await calls.add(request) {
+            case 1: throw ScenesError("Timeout", retryable: true)
+            case 2: try json([:], status: 503)
+            default: try json(["ok": true])
+            }
+        }
+        let body = method == "POST" ? Data("{}".utf8) : nil
+        let answer = try await client.request(method, "/api/v1/me", body: body, repeatable: repeatable)
+        #expect(answer.status == 200)
+        #expect(await calls.bodies == [body, body, body])
+    }
+
+    @Test(arguments: [("POST", 503), ("GET", 404), ("GET", 429)])
+    func otherFailuresAreSentOnce(method: String, status: Int) async throws {
+        let calls = Calls()
+        let client = ScenesClient { request in
+            _ = await calls.add(request)
+            return try json([:], status: status)
+        }
+        await #expect(throws: ScenesError.self) { try await client.request(method, "/api/v1/media/uploads") }
+        #expect(await calls.bodies.count == 1)
+    }
+}
+
 @Suite struct ScenesUploadTests {
     private var file: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")

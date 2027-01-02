@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import Observation
 import ScenesRecorderCore
 import Security
@@ -140,8 +139,9 @@ enum UpdateInstaller {
     /// Replace the app with the one in IMAGE. Returns the place of the new app.
     static func install(_ release: AppRelease, from image: URL) async throws -> URL {
         let files = FileManager.default
-        let digest = SHA256.hash(data: try Data(contentsOf: image)).map { String(format: "%02x", $0) }.joined()
-        guard digest == release.sha256 else { throw UpdateError.invalid }
+        let file = try FileHandle(forReadingFrom: image)
+        defer { try? file.close() }
+        guard try sha256(of: file) == release.sha256 else { throw UpdateError.invalid }
 
         let target = target
         let work = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)

@@ -61,6 +61,11 @@ final class AppModel {
     var syncing = false
     var syncError: String?
 
+    /// The last results of `lines` and `lineStates`, which the views read on each
+    /// redraw, with the values that they come from.
+    @ObservationIgnored private var lastLines: (text: String, clips: [VoiceClip], lines: [LinePlan])?
+    @ObservationIgnored private var lastStates: (lines: [LinePlan], shots: [ShotInfo], states: [LineState])?
+
     init() {
         store.authorizationEnded = { [weak self] in self?.authorizationEnded() }
         HotkeyCenter.shared.handler = { [weak self] action in
@@ -271,8 +276,11 @@ final class AppModel {
     /// The lines of the chosen script, timed by the voice-over clips.
     var lines: [LinePlan] {
         let text = localScript?.text ?? script?.text ?? ""
-        let parsed = parseRecordingScript(text)
-        return buildLinePlans(script: parsed, clips: bundle.value?.clips ?? [])
+        let clips = bundle.value?.clips ?? []
+        if let lastLines, lastLines.text == text, lastLines.clips == clips { return lastLines.lines }
+        let lines = buildLinePlans(script: parseRecordingScript(text), clips: clips)
+        lastLines = (text, clips, lines)
+        return lines
     }
 
     func openScriptFile() {
@@ -407,7 +415,11 @@ final class AppModel {
     }
 
     private func lineStates(for lines: [LinePlan]) -> [LineState] {
-        ScenesRecorderCore.lineStates(lines: lines, shots: bundle.value?.shots ?? [])
+        let shots = bundle.value?.shots ?? []
+        if let lastStates, lastStates.lines == lines, lastStates.shots == shots { return lastStates.states }
+        let states = ScenesRecorderCore.lineStates(lines: lines, shots: shots)
+        lastStates = (lines, shots, states)
+        return states
     }
 
     // MARK: Microphone

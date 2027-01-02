@@ -133,7 +133,7 @@ extension ScenesClient {
     private func revisions<Item: Decodable>(_ id: String, filters: [String: String]) async throws -> [Item] {
         var items: [Item] = []
         var query = filters
-        query["limit"] = "100"
+        query["limit"] = "500"
         var seen = Set<String>()
         while true {
             let response = try await request("GET", "/api/v1/projects/\(id)/revisions", query: query)

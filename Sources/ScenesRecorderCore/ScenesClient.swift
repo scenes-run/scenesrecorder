@@ -91,9 +91,11 @@ public struct ScenesClient: Sendable {
         send = { try await session.send($0) }
     }
 
+    /// Set REPEATABLE only when Scenes gives the same result for a repeated
+    /// request: the first one can arrive although its answer is lost.
     func request(
         _ method: String, _ path: String, query: [String: String] = [:], body: Data? = nil,
-        headers: [String: String] = [:], include: [String] = []
+        headers: [String: String] = [:], include: [String] = [], repeatable: Bool = false
     ) async throws -> ScenesResponse {
         guard path.hasPrefix("/api/v1/"),
               var components = URLComponents(string: origin.absoluteString + path),
@@ -112,8 +114,21 @@ public struct ScenesClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-        try Task.checkCancellation()
-        return try await send(request).checked()
+        let start = ContinuousClock.now
+        var failures = 0
+        while true {
+            try Task.checkCancellation()
+            do {
+                return try await send(request).checked()
+            } catch let error as ScenesError {
+                // Not after a long timeout, and not when Scenes asks for fewer requests.
+                guard repeatable || method == "GET", error.retryable, error.status != 429,
+                      failures < 2, ContinuousClock.now - start < .seconds(10)
+                else { throw error }
+                try await Task.sleep(for: .milliseconds(250 << failures))
+                failures += 1
+            }
+        }
     }
 
     public func account() async throws -> ScenesAccount {
